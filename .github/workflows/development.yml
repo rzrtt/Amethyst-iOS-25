@@ -117,7 +117,7 @@ jobs:
           retention-days: 14
 
   mobileglues:
-    name: Minecraft 26.2 with MobileGlues${{ matrix.mods && ', Sodium and Iris' }}
+    name: Minecraft 26.2 with MobileGlues${{ matrix.mods && ', Sodium and Iris' }}${{ matrix.shaderpack && ', shader pack' }}
     if: github.event_name != 'workflow_dispatch' || inputs.game
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -131,6 +131,12 @@ jobs:
             mods: >-
               https://cdn.modrinth.com/data/AANobbMI/versions/xJZxADzI/sodium-fabric-0.9.2%2Bmc26.2.jar
               https://cdn.modrinth.com/data/YL57xq9U/versions/gxZWWnKH/iris-fabric-1.11.4%2Bmc26.2.jar
+          - name: shaders
+            fabric: 0.20.1
+            mods: >-
+              https://cdn.modrinth.com/data/AANobbMI/versions/xJZxADzI/sodium-fabric-0.9.2%2Bmc26.2.jar
+              https://cdn.modrinth.com/data/YL57xq9U/versions/gxZWWnKH/iris-fabric-1.11.4%2Bmc26.2.jar
+            shaderpack: https://cdn.modrinth.com/data/ZvMtQlho/versions/kC2Y8q1P/Bliss_v2.1.2_%28Chocapic13_Shaders_edit%29.zip
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -170,6 +176,7 @@ jobs:
           MINECRAFT_VERSION: '26.2'
           FABRIC_LOADER: ${{ matrix.fabric }}
           MODS: ${{ matrix.mods }}
+          SHADERPACK: ${{ matrix.shaderpack }}
 
       - name: Upload logs and pictures
         if: always()

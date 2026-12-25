@@ -8,7 +8,8 @@ CMakeLists.txt gets to draw the same view, on an ANGLE that offers as little as 
 libEGL.so and libGLESv2.so for this machine, for example from the archive of Electron.
 
 Needs Java 25 in PATH, a C compiler, Mesa and the EGL and OpenGL ES headers. MINECRAFT_VERSION, FABRIC_LOADER
-and MODS (links) select what to play. Logs and pictures end up in WORK_DIR/rounds.
+and MODS (links) select what to play. With SHADERPACK, a link as well, the same follows with this shader pack for
+Iris. Logs and pictures end up in WORK_DIR/rounds.
 """
 
 import json
@@ -19,12 +20,13 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 import zipfile
 import zlib
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-from minecraft import Game, add_fabric, arguments, download  # noqa: E402
+from minecraft import Game, add_fabric, arguments, download, fetch  # noqa: E402
 
 # GLFW
 KEY_T, KEY_ENTER, KEY_F1 = 84, 257, 290
@@ -81,8 +83,10 @@ def prepare(work, angle):
 
 
 class Round(Game):
-    def __init__(self, work, classpath, version, library=None, world=None):
+    def __init__(self, work, classpath, version, library=None, world=None, shaderpack=None):
         self.name = os.path.basename(os.path.dirname(library)) if library else 'mesa'
+        if shaderpack:
+            self.name += '-shaders'
         super().__init__(f'{work}/rounds/{self.name}', ['renderDistance:6', 'simulationDistance:5', 'maxFps:60'])
         native = f'{work}/native'
         environment = {'GLFW_LIBRARY': f'{native}/libglfw.so.3', 'INPUT_PIPE': self.pipe_path, 'EGL_LIBRARY': 'libEGL.so.1'}
@@ -97,6 +101,12 @@ class Round(Game):
                 json.dump(MOBILEGLUES_CONFIG, file)
         command += ['-cp', ':'.join(classpath), version['mainClass'], *arguments(work, version, self.directory),
                     '--width', str(WIDTH), '--height', str(HEIGHT)]
+        if shaderpack:
+            name = urllib.parse.unquote(shaderpack.rsplit('/', 1)[-1])
+            fetch(shaderpack, f'{self.directory}/shaderpacks/{name}')
+            os.makedirs(f'{self.directory}/config', exist_ok=True)
+            with open(f'{self.directory}/config/iris.properties', 'w') as file:
+                file.write(f'enableShaders=true\nshaderPack={name}\n')
         if world:
             shutil.copytree(world, f'{self.directory}/saves/{WORLD}')
             command += ['--quickPlaySingleplayer', WORLD]
@@ -141,10 +151,10 @@ class Round(Game):
             time.sleep(0.5)
         self.picture('3-commands')
 
-    def view(self):
+    def view(self, seconds=15):
         """The world without the interface, after all chunks had some time to load"""
         self.press(KEY_F1)
-        time.sleep(15)
+        time.sleep(seconds)
         self.send('frames')  # starts counting
         time.sleep(10)
         self.send('frames')
@@ -162,7 +172,7 @@ class Round(Game):
     def errors(self):
         """Except GL_INVALID_ENUM, the game tries a few things that OpenGL ES does not have"""
         with open(self.log_path, errors='replace') as log:
-            return re.findall(r'^\[ANGLE\] error (?!0x500).*', log.read(), re.MULTILINE)
+            return re.findall(r'^\[ANGLE\] error (?!0x500).*|.*Failed to create shader rendering pipeline.*', log.read(), re.MULTILINE)
 
 
 def tiles(pixels, size=20):
@@ -190,14 +200,25 @@ def main():
         game.create_world()
         expected = game.view()
         game.save()
-        for library in libraries:
-            game = Round(work, classpath, version, library, f'{work}/rounds/mesa/saves/{WORLD}')
-            game.wait(r'Tester joined the game', 240)
-            share = difference(expected, game.view())
-            game.process.kill()
-            errors = game.errors()
-            print(f'{share:.1%} of the picture differ', *errors, sep='\n', flush=True)
-            good &= share < 0.01 and not errors  # without clouds it is about 0.02
+        world = f'{work}/rounds/mesa/saves/{WORLD}'
+        # Without clouds the difference is about 0.02. Shader packs draw noise, which is another one in each frame
+        views = [(None, 15, 0.01)]
+        if os.environ.get('SHADERPACK'):
+            views.append((os.environ['SHADERPACK'], 60, 0.1))
+        for shaderpack, seconds, limit in views:
+            if shaderpack:
+                game = Round(work, classpath, version, None, world, shaderpack)
+                game.wait(r'Tester joined the game', 240)
+                expected = game.view(seconds)
+                game.process.kill()
+            for library in libraries:
+                game = Round(work, classpath, version, library, world, shaderpack)
+                game.wait(r'Tester joined the game', 240)
+                share = difference(expected, game.view(seconds))
+                game.process.kill()
+                errors = game.errors()
+                print(f'{share:.1%} of the picture differ', *errors, sep='\n', flush=True)
+                good &= share < limit and not errors
     except AssertionError as error:
         print(f'FAILED: {error}')
         game.print_log()
