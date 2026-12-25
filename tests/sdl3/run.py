@@ -6,7 +6,7 @@ Java libraries, agent and JVM options that the app uses. host.c takes the place 
 
 Needs Java 25 in PATH, a C compiler, Mesa with llvmpipe and lavapipe, and the EGL and Vulkan headers. Logs and
 screenshots end up in WORK_DIR/<graphics>. The game runs offline with a made-up player name. If FABRIC_LOADER
-contains a version, the game starts with that mod loader.
+contains a version, the game starts with that mod loader and the MODS, which are links.
 """
 
 import glob
@@ -21,7 +21,7 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tests'))
-from minecraft import VERSION, add_fabric, download  # noqa: E402
+from minecraft import VERSION, add_fabric, download, fetch  # noqa: E402
 
 # SDL_scancode.h
 KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2, KEY_CONTROL = 26, 4, 6, 23, 25, 40, 41, 59, 224
@@ -74,6 +74,8 @@ class Game:
         with open(f'{self.directory}/options.txt', 'w') as file:
             file.write('\n'.join(['onboardAccessibility:false', 'guiScale:2', 'renderDistance:2', 'simulationDistance:5',
                                   'maxFps:30', 'tutorialStep:none', 'pauseOnLostFocus:false', 'soundCategory_master:0.0']))
+        for link in os.environ.get('MODS', '').split():
+            fetch(link, f"{self.directory}/mods/{link.rsplit('/', 1)[-1]}")
         pipe = f'{self.directory}/pipe'
         os.mkfifo(pipe)
         self.log_path = f'{self.directory}/game.log'

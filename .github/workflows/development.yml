@@ -67,7 +67,7 @@ jobs:
           retention-days: 30
 
   game:
-    name: Minecraft with the SDL driver (${{ matrix.graphics }}${{ matrix.fabric && ', Fabric' }})
+    name: Minecraft with the SDL driver (${{ matrix.graphics }}${{ matrix.fabric && ', Fabric and Sodium' }})
     if: github.event_name != 'workflow_dispatch' || inputs.game
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -79,6 +79,7 @@ jobs:
           - graphics: opengl
           - graphics: vulkan
             fabric: 0.20.1
+            mods: https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -101,6 +102,7 @@ jobs:
         run: python3 tests/sdl3/run.py ${{ matrix.graphics }} build
         env:
           FABRIC_LOADER: ${{ matrix.fabric }}
+          MODS: ${{ matrix.mods }}
 
       - name: Upload logs and screenshots
         if: always()
