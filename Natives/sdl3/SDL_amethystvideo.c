@@ -23,6 +23,9 @@
 #include "../../events/SDL_events_c.h"
 #include "amethyst_sdl.h"
 
+// SDL_DECLSPEC is empty inside of SDL where it has its dynamic API
+#define EXPORT __attribute__((visibility("default")))
+
 #define EVENT_CAPACITY 4096
 
 static AmethystSDLHost host;
@@ -37,7 +40,7 @@ static struct
 
 // Interface for the launcher
 
-SDL_DECLSPEC bool AmethystSDL_SetHost(const AmethystSDLHost *newHost)
+EXPORT bool AmethystSDL_SetHost(const AmethystSDLHost *newHost)
 {
     if (newHost->version != AMETHYST_SDL_VERSION || queue.lock) {
         return false;
@@ -49,7 +52,7 @@ SDL_DECLSPEC bool AmethystSDL_SetHost(const AmethystSDLHost *newHost)
     return queue.lock != NULL;
 }
 
-SDL_DECLSPEC void AmethystSDL_PushEvent(const AmethystSDLEvent *event)
+EXPORT void AmethystSDL_PushEvent(const AmethystSDLEvent *event)
 {
     if (!queue.lock) {
         return;
