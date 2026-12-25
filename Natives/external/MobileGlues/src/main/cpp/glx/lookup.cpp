@@ -53,7 +53,8 @@ void *glXGetProcAddress(const char *name) {
   LOG()
   std::string real_func_name = handle_multidraw_func_name(std::string(name));
 #ifdef __APPLE__
-  return dlsym((void *)(~(uintptr_t)0), real_func_name.c_str());
+  // Not RTLD_NEXT, that skips this library and finds the functions of ANGLE
+  return dlsym(RTLD_SELF, real_func_name.c_str());
 #else
 
   void *proc = nullptr;
