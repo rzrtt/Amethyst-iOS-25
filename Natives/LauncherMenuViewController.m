@@ -255,8 +255,9 @@
     vc.whenItemSelected = ^void() {
         setPrefObject(@"internal.selected_account", BaseAuthenticator.current.authData[@"username"]);
         [self updateAccountInfo];
-        if (sender != self.accountButton) {
-            // Called from the play button, so call back to continue
+        // Called from the play button, so call back to continue. With Liquid Glass the sender is
+        // the view behind a bar button item, which is not a control and cannot be triggered.
+        if (sender != self.accountButton && [sender isKindOfClass:UIControl.class]) {
             [sender sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
         }
     };
@@ -275,7 +276,7 @@
     NSDictionary *selected = BaseAuthenticator.current.authData;
     CGSize size = CGSizeMake(contentNavigationController.view.frame.size.width, contentNavigationController.view.frame.size.height);
     
-    if (selected == nil) {
+    if (selected[@"username"] == nil) {
         if((size.width / 3) > 200) {
             [self.accountButton setAttributedTitle:[[NSAttributedString alloc] initWithString:localize(@"login.option.select", nil)] forState:UIControlStateNormal];
         } else {

@@ -7,6 +7,12 @@ import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
 
 public class PatchJNAAgent implements ClassFileTransformer {
+    private static final byte[] RETURN = {(byte) 0xB1};
+    private static final byte[] THROW = {0x01, (byte) 0xBF}; // throw null
+
+    /** Minecraft 26.3 and later */
+    private static final boolean USES_SDL = Boolean.getBoolean("amethyst.sdl");
+
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
     ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
         if (className.equals("com/sun/jna/Platform")) {
@@ -25,6 +31,16 @@ public class PatchJNAAgent implements ClassFileTransformer {
         } else if (className.equals("net/caffeinemc/mods/sodium/client/compatibility/checks/PreLaunchChecks")) {
             System.out.println("PatchJNAAgent: Patching Sodium PreLaunchChecks - fake LWJGL 3.4.1 version");
             return patchReturnMethod(classfileBuffer, "isUsingKnownCompatibleLwjglVersion", "()Z", true);
+        } else if (className.equals("com/mojang/blaze3d/platform/MacosUtil")) {
+            // Looks for NSApplication, which does not exist on iOS
+            return patchMethod(classfileBuffer, "disableCloseWindowMenuItem", "()V", RETURN);
+        } else if (USES_SDL && className.equals("oshi/spi/SystemInfoFactory")) {
+            // Only provides hardware details for crash reports and F3. The game copes with an exception
+            // here, but not with a crash in the macOS code behind it.
+            return patchMethod(classfileBuffer, "create", "()Loshi/spi/SystemInfoProvider;", THROW);
+        } else if (USES_SDL && className.equals("oshi/SystemInfo")) {
+            byte[] patched = patchMethod(classfileBuffer, "getHardware", "()Loshi/hardware/HardwareAbstractionLayer;", THROW);
+            return patchMethod(patched, "getOperatingSystem", "()Loshi/software/os/OperatingSystem;", THROW);
         }
         return classfileBuffer;
     }
@@ -34,6 +50,7 @@ public class PatchJNAAgent implements ClassFileTransformer {
         return patchMethod(classBytes, methodName, methodDesc, newCode);
     }
 
+    /** Replaces the body of a method without parameters. newCode may use one stack slot. */
     private static byte[] patchMethod(byte[] classBytes, String methodName, String methodDesc, byte[] newCode) {
         try {
             DataInputStream dis = new DataInputStream(new ByteArrayInputStream(classBytes));
@@ -101,7 +118,7 @@ public class PatchJNAAgent implements ClassFileTransformer {
                     }
                     dos.writeInt(codeAttrLen);
                     dos.writeShort(1);
-                    dos.writeShort(0);
+                    dos.writeShort((acc & 0x0008) != 0 ? 0 : 1); // this
                     dos.writeInt(newCode.length);
                     dos.write(newCode);
                     dos.writeShort(0);

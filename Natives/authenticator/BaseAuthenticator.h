@@ -9,6 +9,8 @@ typedef void(^Callback)(id status, BOOL success);
 @property NSMutableDictionary *authData;
 
 + (id)loadSavedName:(NSString *)name;
+// Text for a failed callback. status may be an NSError, an NSString or nil.
++ (NSString *)localizedMessageForStatus:(id)status;
 + (NSDictionary *)tokenDataOfProfile:(NSString *)profile;
 
 - (id)initWithInput:(NSString *)string;

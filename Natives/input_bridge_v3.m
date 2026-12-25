@@ -13,13 +13,17 @@
 
 #include <assert.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <libgen.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <time.h>
 
 #include "jni.h"
 #include "glfw_keycodes.h"
 #include "ios_uikit_bridge.h"
+#include "sdl_bridge.h"
 #include "utils.h"
 
 #include "JavaLauncher.h"
@@ -264,12 +268,103 @@ void handleFramebufferSizeJava(void* window, int w, int h) {
     (*runtimeJNIEnvPtr)->CallStaticVoidMethod(runtimeJNIEnvPtr, vmGlfwClass, method_internalWindowSizeChanged, (long)window, w, h);
 }
 
+// iOS does not let an app use the GPU in the background. Vulkan loses its device for good there and the game ends, so
+// it has to stand still. SDL_amethystvideo.c does the same for Minecraft 26.3 and later.
+
+// The game goes at least this often through its main loop before that. It needs that to react to the Escape key of
+// CallbackBridge_pauseGameIfNeed, which stops the world. This starts while the app is still on the screen: a picture
+// that nobody shows any more can keep the GPU waiting until it gives up.
+#define ROUNDS_BEFORE_PAUSE 4
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    BOOL leaving, inBackground, paused;
+} activity = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER};
+
+static uint8_t mouseButtonsDown;
+char getKeyModifiers(int key, int action);
+
+void CallbackBridge_prepareToLeave(void) {
+    if (isUsingSDL) {
+        SDLBridge_prepareToLeave();
+        return;
+    }
+    pthread_mutex_lock(&activity.lock);
+    activity.leaving = YES;
+    pthread_mutex_unlock(&activity.lock);
+}
+
+void CallbackBridge_setActive(BOOL active) {
+    if (isUsingSDL) {
+        SDLBridge_setActive(active);
+        return;
+    }
+    struct timespec end;
+    clock_gettime(CLOCK_REALTIME, &end);
+    end.tv_nsec += 500000000;
+    end.tv_sec += 1 + end.tv_nsec / 1000000000;
+    end.tv_nsec %= 1000000000;
+
+    pthread_mutex_lock(&activity.lock);
+    activity.leaving = activity.inBackground = !active;
+    pthread_cond_broadcast(&activity.changed);
+    // Not for ever. The game may be busy loading, or wait for the main thread itself.
+    int result = 0;
+    while (!active && isInputReady && !activity.paused && result != ETIMEDOUT) {
+        result = pthread_cond_timedwait(&activity.changed, &activity.lock, &end);
+    }
+    BOOL paused = activity.paused;
+    pthread_mutex_unlock(&activity.lock);
+
+    if (active || !isInputReady) return;
+    if (paused) {
+        // The GPU has to have started with the last frame, iOS stops everything else
+        usleep(50000);
+    }
+    NSLog(@"[Input] The game %@ in the background", paused ? @"pauses" : @"does not pause");
+}
+
+// Nobody tells when a key is released in the background, for example Command after switching apps with it
+static void releaseEverything(void* window) {
+    for (int key = GLFW_KEY_SPACE; key < GLFW_KEY_LAST; key++) {
+        if (!keyDownBuffer[key - 31]) continue;
+        keyDownBuffer[key - 31] = 0;
+        int mods = getKeyModifiers(key, 0);
+        if (GLFW_invoke_Key) GLFW_invoke_Key(window, key, 0, 0, mods);
+    }
+    for (int button = 0; button < 8; button++) {
+        if (mouseButtonsDown & (1 << button) && GLFW_invoke_MouseButton) GLFW_invoke_MouseButton(window, button, 0, 0);
+    }
+    mouseButtonsDown = 0;
+}
+
+static void pauseInBackground(void* window) {
+    static int rounds;
+    BOOL hasPaused = NO;
+    pthread_mutex_lock(&activity.lock);
+    if (!activity.leaving) {
+        rounds = 0;
+    } else if (++rounds >= ROUNDS_BEFORE_PAUSE && activity.inBackground) {
+        activity.paused = hasPaused = YES;
+        pthread_cond_broadcast(&activity.changed);
+        while (activity.inBackground) {
+            pthread_cond_wait(&activity.changed, &activity.lock);
+        }
+        activity.paused = NO;
+        rounds = 0;
+    }
+    pthread_mutex_unlock(&activity.lock);
+    if (hasPaused) releaseEverything(window);
+}
+
 void pojavPumpEvents(void* window) {
     static BOOL setInputReady = NO;
     if(!setInputReady) {
         setInputReady = YES;
         CallbackBridge_nativeSetInputReady(YES);
     }
+    pauseInBackground(window);
     //__android_log_print(ANDROID_LOG_INFO, "input_bridge_v3", "pojavPumpevents %d", eventCounter);
     size_t counter = atomic_load_explicit(&eventCounter, memory_order_acquire);
     if((cLastX != cursorX || cLastY != cursorY) && GLFW_invoke_CursorPos) {
@@ -418,13 +513,17 @@ JNIEXPORT jstring JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeClipboard(JNI
     return UIKit_accessClipboard(env, action, copySrc);
 }
 
-JNIEXPORT void JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeSetGrabbing(JNIEnv* env, jclass clazz, jboolean grabbing, jfloat xset, jfloat yset) {
+void CallbackBridge_setGrabbing(BOOL grabbing) {
     isGrabbing = grabbing;
 
     dispatch_async(dispatch_get_main_queue(), ^{
         SurfaceViewController *vc = ((SurfaceViewController *)UIWindow.mainWindow.rootViewController);
         [vc updateGrabState];
     });
+}
+
+JNIEXPORT void JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeSetGrabbing(JNIEnv* env, jclass clazz, jboolean grabbing, jfloat xset, jfloat yset) {
+    CallbackBridge_setGrabbing(grabbing);
 }
 
 JNIEXPORT jboolean JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeIsGrabbing(JNIEnv* env, jclass clazz) {
@@ -445,6 +544,10 @@ void CallbackBridge_nativeSetInputReady(BOOL inputReady) {
 }
 
 BOOL CallbackBridge_nativeSendChar(jchar codepoint /* jint codepoint */) {
+    if (isUsingSDL) {
+        SDLBridge_sendChar(codepoint);
+        return YES;
+    }
     if (GLFW_invoke_Char && isInputReady) {
         if (isUseStackQueueCall) {
             sendData(EVENT_TYPE_CHAR, codepoint, 0, 0, 0);
@@ -458,6 +561,10 @@ BOOL CallbackBridge_nativeSendChar(jchar codepoint /* jint codepoint */) {
 }
 
 BOOL CallbackBridge_nativeSendCharMods(jchar codepoint, int mods) {
+    if (isUsingSDL) {
+        SDLBridge_sendChar(codepoint);
+        return YES;
+    }
     // NSLog(@"[KeyboardDebug] Bridge: Got character code=%d, modifiers=%d", codepoint, mods);
     // NSLog(@"[KeyboardDebug] Bridge: Game status: GLFW_invoke_CharMods=%p, GLFW_invoke_Char=%p, isInputReady=%d", 
     //      GLFW_invoke_CharMods, GLFW_invoke_Char, isInputReady);
@@ -489,6 +596,10 @@ JNIEXPORT void JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeSendCursorEnter(
 }
 */
 void CallbackBridge_nativeSendCursorPos(char event, CGFloat x, CGFloat y) {
+    if (isUsingSDL) {
+        SDLBridge_sendCursor(event, x, y);
+        return;
+    }
     if (!GLFW_invoke_CursorPos || !isInputReady) return;
 
     switch (event) {
@@ -552,6 +663,10 @@ char getKeyModifiers(int key, int action) {
 }
 
 void CallbackBridge_nativeSendKey(int key, int scancode, int action, int mods) {
+    if (isUsingSDL) {
+        SDLBridge_sendKey(key, action);
+        return;
+    }
     if (GLFW_invoke_Key && isInputReady) {
         keyDownBuffer[MAX(0, key-31)]=(jbyte)action;
         if (mods == 0) {
@@ -574,7 +689,14 @@ void CallbackBridge_nativeSendKey(int key, int scancode, int action, int mods) {
 }
 
 void CallbackBridge_nativeSendMouseButton(int button, int action, int mods) {
+    if (isUsingSDL) {
+        SDLBridge_sendMouseButton(button, action);
+        return;
+    }
     if (isInputReady) {
+        if (button >= 0 && button < 8) {
+            mouseButtonsDown = action ? mouseButtonsDown | 1 << button : mouseButtonsDown & ~(1 << button);
+        }
         if (button == -1) {
         } else if (GLFW_invoke_MouseButton) {
             if (mods == 0) {
@@ -593,7 +715,12 @@ void CallbackBridge_nativeSendMouseButton(int button, int action, int mods) {
 void CallbackBridge_nativeSendScreenSize(int width, int height) {
     windowWidth = width;
     windowHeight = height;
-    
+
+    if (isUsingSDL) {
+        SDLBridge_surfaceChanged();
+        return;
+    }
+
     if (isInputReady) {
         if (GLFW_invoke_FramebufferSize) {
             if (isUseStackQueueCall) {
@@ -615,6 +742,10 @@ void CallbackBridge_nativeSendScreenSize(int width, int height) {
 }
 
 void CallbackBridge_nativeSendScroll(CGFloat xoffset, CGFloat yoffset) {
+    if (isUsingSDL) {
+        SDLBridge_sendScroll(xoffset, yoffset);
+        return;
+    }
     if (GLFW_invoke_Scroll && isInputReady) {
         if (isUseStackQueueCall) {
             sendDataFloat(EVENT_TYPE_SCROLL, xoffset, yoffset, 0, 0);

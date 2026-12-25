@@ -105,6 +105,10 @@
 "login.msa.error.xsts.krverify" = "Dein Konto muss von deinen Eltern verifiziert werden bevor du fortfährst.\nFehlercode: 2148916236 oder 2148916237.";
 "login.msa.error.xsts.underage" = "Dein Konto muss mit einem Eltern-Konto verknüpft werden.\nFehlercode: 2148916238";
 
+"login.msa.error.xsts.unknown" = "Xbox Live hat dieses Konto abgelehnt.\nFehlercode: %@";
+"login.msa.error.response" = "Der Server hat unerwartet geantwortet. Bitte versuche es in ein paar Minuten noch einmal.\nSchritt: %@";
+"login.msa.error.unknown" = "Die Anmeldung ist aus unbekanntem Grund fehlgeschlagen. Bitte versuche es noch einmal.";
+
 "login.msa.progress.acquireAccessToken" = "(1/5) Erhalte Zugangs-Token";
 "login.msa.progress.acquireXBLToken" = "(2/5) Erhalte Xbox-Live-Token";
 "login.msa.progress.acquireXSTS" = "Erhalte XSTS";
@@ -173,7 +177,8 @@ der Minecraft-Version zu wählen. Verringerte Auflösung reduziert die Arbeitsla
 "preference.title.renderer.debug.angle" = "ANGLE (1.17+) - gibt OpenGL 3.2 (Kernprofil, begrenzt) aus";
 "preference.title.renderer.debug.zink" = "Zink (Mesa 25) - exports OpenGL 4.1 via MoltenVK";
 
-"preference.detail.renderer" = "Ändern Sie die OpenGL-Rendering-Engine";
+"preference.title.renderer.debug.vulkan" = "MoltenVK - Vulkan über Metal (26.2+)";
+"preference.detail.renderer" = "Ändern Sie die OpenGL-Rendering-Engine. Ab Minecraft 26.3 nutzen „Auto“ und „MoltenVK“ Vulkan, alle anderen OpenGL.";
 
 "preference.title.resolution" = "Auflösung (%)";
 "preference.detail.resolution" = "Ermöglicht es dir die Spielauflösung zu verringern.";
@@ -184,6 +189,20 @@ der Minecraft-Version zu wählen. Verringerte Auflösung reduziert die Arbeitsla
 "preference.detail.fullscreen_airplay" = "Ermöglicht es dir nur das Spielfenster auf ein externes Display zu spiegeln, anstatt den ganzen Bildschirm zu spiegeln.";
 "preference.title.silence_other_audio" = "Audio anhalten, wenn das Spiel geöffnet wird";
 "preference.detail.silence_other_audio" = "Aktiviere diese Option um Amethyst zu erlauben, Audio von anderen Apps wie Musik zu pausieren, wenn das Spiel gestartet wird.";
+"preference.title.allow_microphone" = "Mikrofon erlauben";
+"preference.detail.allow_microphone" = "Nur einschalten, wenn du eine Voice-Chat-Mod benutzt. Der Lautlos-Schalter wird dann ignoriert, und die Tonqualität anderer Apps leidet.";
+"preference.title.microphone_source" = "Mikrofon auswählen";
+"preference.detail.microphone_source" = "Automatisch probiert vorne → unten → hinten.";
+"preference.title.microphone_source-auto" = "Automatisch (empfohlen)";
+"preference.title.microphone_source-front" = "Mikrofon vorne";
+"preference.title.microphone_source-bottom" = "Mikrofon unten";
+"preference.title.microphone_source-back" = "Mikrofon hinten";
+"microphone.disabled.title" = "Mikrofon einschalten?";
+"microphone.disabled.message" = "Eine Mod möchte das Mikrofon benutzen, aber es ist im Launcher ausgeschaltet. Tritt deiner Welt nach dem Einschalten neu bei, damit die Mod es merkt. Du kannst das auch später in den Grafik-Einstellungen ändern.";
+"microphone.disabled.enable" = "Einschalten";
+"microphone.disabled.ignore" = "Nicht mehr fragen";
+"microphone.denied.title" = "Kein Zugriff auf das Mikrofon";
+"microphone.denied.message" = "iOS erlaubt Amethyst nicht, das Mikrofon zu benutzen. Das kannst du in der App „Einstellungen“ ändern. iOS schließt Amethyst dabei, verlasse also vorher deine Welt.";
 "preference.title.silence_with_switch" = "Audio mit Lautlos-Schalter deaktivieren";
 "preference.detail.silence_with_switch" = "Aktivieren, um Audio zu deaktivieren, wenn der Lautlos-Modus aktiviert ist. Kopfhörer und externe Lautsprecher sind nicht betroffen.";
 "preference.title.default_gamepad_ctrl" = "Steuerungs-Konfiguration";

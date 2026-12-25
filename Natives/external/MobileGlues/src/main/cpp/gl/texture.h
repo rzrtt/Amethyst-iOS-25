@@ -47,6 +47,13 @@ GLAPI GLAPIENTRY void glCopyTexSubImage2D(GLenum target, GLint level,
                                           GLint xoffset, GLint yoffset, GLint x,
                                           GLint y, GLsizei width,
                                           GLsizei height);
+GLAPI GLAPIENTRY void glCopyImageSubData(GLuint srcName, GLenum srcTarget,
+                                         GLint srcLevel, GLint srcX, GLint srcY,
+                                         GLint srcZ, GLuint dstName,
+                                         GLenum dstTarget, GLint dstLevel,
+                                         GLint dstX, GLint dstY, GLint dstZ,
+                                         GLsizei srcWidth, GLsizei srcHeight,
+                                         GLsizei srcDepth);
 GLAPI GLAPIENTRY void glRenderbufferStorage(GLenum target,
                                             GLenum internalFormat,
                                             GLsizei width, GLsizei height);
@@ -82,6 +89,9 @@ GLAPI GLAPIENTRY void glPixelStorei(GLenum pname, GLint param);
 #ifdef __cplusplus
 }
 #endif
+
+// Sets the format and type that belong to an internal format
+void internal_convert(GLenum *internal_format, GLenum *type, GLenum *format);
 
 enum class TextureTarget : unsigned int {
   TEXTURE_1D = 0,
@@ -127,6 +137,8 @@ public:
   GLsizei width;
   GLsizei height;
   GLsizei depth;
+  GLuint buffer; // of a buffer texture
+  GLenum buffer_format;
 };
 
 TextureObject* mgGetTexObjectByTarget(GLenum target);

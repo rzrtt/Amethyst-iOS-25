@@ -5,6 +5,7 @@
 #import "AFNetworking.h"
 #import "LauncherPreferences.h"
 #import "UIImageView+AFNetworking.h"
+#import "UIKit+hook.h"
 #import "ios_uikit_bridge.h"
 #import "utils.h"
 
@@ -35,7 +36,11 @@
         BOOL isDir = NO;
         [fm fileExistsAtPath:path isDirectory:(&isDir)];
         if(!isDir && [file hasSuffix:@".json"]) {
-            [self.accountList addObject:parseJSONFromFile(path)];
+            NSMutableDictionary *account = parseJSONFromFile(path);
+            // Leave out unreadable files, there is nothing to show or to sign in with
+            if ([account[@"username"] isKindOfClass:NSString.class]) {
+                [self.accountList addObject:account];
+            }
         }
     }
 
@@ -90,6 +95,12 @@
         return;
     }
 
+    BaseAuthenticator *account = [BaseAuthenticator loadSavedName:self.accountList[indexPath.row][@"username"]];
+    if (account == nil) {
+        // loadSavedName has already shown the reason
+        return;
+    }
+
     self.modalInPresentation = YES;
     self.tableView.userInteractionEnabled = NO;
     [self addActivityIndicatorTo:cell];
@@ -99,7 +110,7 @@
             [self callbackMicrosoftAuth:status success:success forCell:cell];
         });
     };
-    [[BaseAuthenticator loadSavedName:self.accountList[indexPath.row][@"username"]] refreshTokenWithCallback:callback];
+    [account refreshTokenWithCallback:callback];
 }
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -184,8 +195,7 @@
             [self presentViewController:controller animated:YES completion:nil];
         } else {
             id callback = ^(id status, BOOL success) {
-                self.whenItemSelected();
-                [self dismissViewControllerAnimated:YES completion:nil];
+                [self finishWithSelectedAccount];
             };
             [[[LocalAuthenticator alloc] initWithInput:usernameField.text] loginWithCallback:callback];
         }
@@ -202,37 +212,11 @@
         callbackURLScheme:@"ms-xal-00000000402b5328"
         completionHandler:^(NSURL * _Nullable callbackURL, NSError * _Nullable error)
     {
-        if (callbackURL == nil) {
-            if (error.code != ASWebAuthenticationSessionErrorCodeCanceledLogin) {
-                showDialog(localize(@"Error", nil), error.localizedDescription);
-            }
-            return;
-        }
-        // NSLog(@"URL returned = %@", [callbackURL absoluteString]);
-
-        NSDictionary *queryItems = [self parseQueryItems:callbackURL.absoluteString];
-        if (queryItems[@"code"]) {
-            dispatch_async(dispatch_get_main_queue(), ^(){
-                self.modalInPresentation = YES;
-                self.tableView.userInteractionEnabled = NO;
-                [self addActivityIndicatorTo:sender];
-            });
-            id callback = ^(id status, BOOL success) {
-                if ([status isKindOfClass:NSString.class] && [status isEqualToString:@"DEMO"] && success) {
-                    showDialog(localize(@"login.warn.title.demomode", nil), localize(@"login.warn.message.demomode", nil));
-                }
-                dispatch_async(dispatch_get_main_queue(), ^(){
-                    [self callbackMicrosoftAuth:status success:success forCell:sender];
-                });
-            };
-            [[[MicrosoftAuthenticator alloc] initWithInput:queryItems[@"code"]] loginWithCallback:callback];
-        } else {
-            if ([queryItems[@"error"] hasPrefix:@"access_denied"]) {
-                // Ignore access denial responses
-                return;
-            }
-            showDialog(localize(@"Error", nil), queryItems[@"error_description"]);
-        }
+        // The system sheet for a passkey is still closing at this point, and nothing promises that
+        // we are on the main thread
+        dispatch_async(dispatch_get_main_queue(), ^(){
+            [self handleMicrosoftCallback:callbackURL error:error forCell:sender];
+        });
     }];
 
     self.authVC.prefersEphemeralWebBrowserSession = YES;
@@ -241,6 +225,42 @@
     if ([self.authVC start] == NO) {
         showDialog(localize(@"Error", nil), @"Unable to open Safari");
     }
+}
+
+- (void)handleMicrosoftCallback:(NSURL *)callbackURL error:(NSError *)error forCell:(UITableViewCell *)cell {
+    self.authVC = nil;
+
+    if (callbackURL == nil) {
+        BOOL cancelled = [error.domain isEqualToString:ASWebAuthenticationSessionErrorDomain] &&
+            error.code == ASWebAuthenticationSessionErrorCodeCanceledLogin;
+        if (!cancelled) {
+            showDialog(localize(@"Error", nil), [BaseAuthenticator localizedMessageForStatus:error]);
+        }
+        return;
+    }
+
+    NSDictionary *queryItems = [self parseQueryItems:callbackURL.absoluteString];
+    if ([queryItems[@"code"] length] == 0) {
+        // Ignore access denial responses
+        if (![queryItems[@"error"] hasPrefix:@"access_denied"]) {
+            showDialog(localize(@"Error", nil), [BaseAuthenticator localizedMessageForStatus:queryItems[@"error_description"]]);
+        }
+        return;
+    }
+
+    self.modalInPresentation = YES;
+    self.tableView.userInteractionEnabled = NO;
+    [self addActivityIndicatorTo:cell];
+
+    id callback = ^(id status, BOOL success) {
+        if ([status isKindOfClass:NSString.class] && [status isEqualToString:@"DEMO"] && success) {
+            showDialog(localize(@"login.warn.title.demomode", nil), localize(@"login.warn.message.demomode", nil));
+        }
+        dispatch_async(dispatch_get_main_queue(), ^(){
+            [self callbackMicrosoftAuth:status success:success forCell:cell];
+        });
+    };
+    [[[MicrosoftAuthenticator alloc] initWithInput:queryItems[@"code"]] loginWithCallback:callback];
 }
 
 - (void)addActivityIndicatorTo:(UITableViewCell *)cell {
@@ -252,30 +272,48 @@
 }
 
 - (void)removeActivityIndicatorFrom:(UITableViewCell *)cell {
-    UIActivityIndicatorView *indicator = (id)cell.accessoryView;
-    [indicator stopAnimating];
+    if ([cell.accessoryView isKindOfClass:UIActivityIndicatorView.class]) {
+        [(UIActivityIndicatorView *)cell.accessoryView stopAnimating];
+    }
     cell.accessoryView = nil;
 }
 
+// success with a status is progress, success without one is the end of the sign-in. A failure comes
+// with an NSError (network), an NSString (Xbox told us why) or nothing at all.
 - (void)callbackMicrosoftAuth:(id)status success:(BOOL)success forCell:(UITableViewCell *)cell {
-    if (status != nil) {
-        if (success) {
-            cell.detailTextLabel.text = status;
-        } else {
-            self.modalInPresentation = NO;
-            self.tableView.userInteractionEnabled = YES;
-            [self removeActivityIndicatorFrom:cell];
-            cell.detailTextLabel.text = [status localizedDescription];
-            NSData *errorData = ((NSError *)status).userInfo[AFNetworkingOperationFailingURLResponseDataErrorKey];
-            NSString *errorStr = [[NSString alloc] initWithData:errorData encoding:NSUTF8StringEncoding];
-            NSLog(@"[MSA] Error: %@", errorStr);
-            showDialog(localize(@"Error", nil), errorStr);
-        }
-    } else if (success) {
-        self.whenItemSelected();
-        [self removeActivityIndicatorFrom:cell];
-        [self dismissViewControllerAnimated:YES completion:nil];
+    if (success && status != nil) {
+        cell.detailTextLabel.text = [status description];
+        return;
     }
+
+    [self removeActivityIndicatorFrom:cell];
+    self.modalInPresentation = NO;
+    self.tableView.userInteractionEnabled = YES;
+    if (success) {
+        [self finishWithSelectedAccount];
+        return;
+    }
+
+    // Back to the selected account, in case another one from the list has failed
+    BaseAuthenticator.current = nil;
+
+    NSString *message = [BaseAuthenticator localizedMessageForStatus:status];
+    NSLog(@"[MSA] Sign-in failed: %@", message);
+    cell.detailTextLabel.text = message;
+    showDialog(localize(@"Error", nil), message);
+}
+
+- (void)finishWithSelectedAccount {
+    void (^whenItemSelected)(void) = self.whenItemSelected;
+    if (self.presentingViewController == nil) {
+        if (whenItemSelected) whenItemSelected();
+        return;
+    }
+    // whenItemSelected may go on to launch the game and present something itself, which only works
+    // once this popover is gone
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (whenItemSelected) whenItemSelected();
+    }];
 }
 
 #pragma mark - UIPopoverPresentationControllerDelegate
@@ -285,7 +323,8 @@
 
 #pragma mark - ASWebAuthenticationPresentationContextProviding
 - (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession *)session {
-    return UIApplication.sharedApplication.windows.firstObject;
+    // windows.firstObject can be the external display or the window of a dialog
+    return self.view.window ?: UIWindow.mainWindow;
 }
 
 @end

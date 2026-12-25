@@ -18,6 +18,7 @@
 #include "../gles/loader.h"
 #include "../includes.h"
 #include "FSR1/FSR1.h"
+#include "buffer.h"
 #include "framebuffer.h"
 #include "glsl/glsl_for_es.h"
 #include "log.h"
@@ -762,15 +763,24 @@ static GLenum get_binding_for_target(GLenum target) {
     }
 }
 
+// OpenGL ES does not tell the format of a texture before 3.1
+static GLenum get_internal_format(GLenum target, GLint level) {
+    GLint format = 0;
+    if (hardware->es_version >= 310) {
+        GLES.glGetTexLevelParameteriv(target, level, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    } else if (auto tex = mgGetTexObjectByTarget(target)) {
+        format = (GLint)tex->internal_format;
+    }
+    return (GLenum)format;
+}
+
 void glCopyTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y, GLsizei width,
                       GLsizei height, GLint border) {
     LOG()
 
     INIT_CHECK_GL_ERROR
 
-    GLint realInternalFormat;
-    GLES.glGetTexLevelParameteriv(target, level, GL_TEXTURE_INTERNAL_FORMAT, &realInternalFormat);
-    internalFormat = (GLenum)realInternalFormat;
+    if (GLenum realInternalFormat = get_internal_format(target, level)) internalFormat = realInternalFormat;
 
     LOG_D("glCopyTexImage2D, target: %d, level: %d, internalFormat: %d, x: %d, "
           "y: %d, width: %d, height: %d, border: %d",
@@ -837,8 +847,7 @@ void glCopyTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLint x
 void glCopyTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width,
                          GLsizei height) {
     LOG()
-    GLint internalFormat;
-    GLES.glGetTexLevelParameteriv(target, level, GL_TEXTURE_INTERNAL_FORMAT, &internalFormat);
+    GLenum internalFormat = get_internal_format(target, level);
 
     LOG_D("glCopyTexSubImage2D, target: %s, level: %d, xoffset: %d, yoffset: %d, "
           "x: %d, y: %d, width: %d, height: %d",
@@ -872,6 +881,58 @@ void glCopyTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffse
         GLES.glCopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height);
     }
 
+    CHECK_GL_ERROR
+}
+
+void glCopyImageSubData(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ,
+                        GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ,
+                        GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth) {
+    LOG()
+    if (hardware->es_version >= 320) {
+        GLES.glCopyImageSubData(srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX,
+                                dstY, dstZ, srcWidth, srcHeight, srcDepth);
+        CHECK_GL_ERROR
+        return;
+    }
+
+    // Comes with OpenGL ES 3.2. Iris copies the depth of the picture with it, so 2D textures are enough
+    auto tex = mgGetTexObjectByID(srcName);
+    if (!tex || srcTarget != GL_TEXTURE_2D || dstTarget != GL_TEXTURE_2D) {
+        LOG_W("glCopyImageSubData: only 2D textures work with OpenGL ES %d", hardware->es_version);
+        return;
+    }
+    GLenum attachment = GL_COLOR_ATTACHMENT0;
+    GLbitfield buffers = GL_COLOR_BUFFER_BIT;
+    if (tex->internal_format == GL_DEPTH24_STENCIL8 || tex->internal_format == GL_DEPTH32F_STENCIL8 ||
+        tex->internal_format == GL_DEPTH_STENCIL) {
+        attachment = GL_DEPTH_STENCIL_ATTACHMENT;
+        buffers = GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
+    } else if (is_depth_format(tex->internal_format)) {
+        attachment = GL_DEPTH_ATTACHMENT;
+        buffers = GL_DEPTH_BUFFER_BIT;
+    }
+
+    static GLuint framebuffers[2] = {0, 0};
+    if (!framebuffers[0]) GLES.glGenFramebuffers(2, framebuffers);
+    GLint prevReadFBO = 0, prevDrawFBO = 0;
+    GLES.glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFBO);
+    GLES.glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDrawFBO);
+    const GLboolean scissor = GLES.glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor) GLES.glDisable(GL_SCISSOR_TEST);
+
+    GLES.glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffers[0]);
+    GLES.glFramebufferTexture2D(GL_READ_FRAMEBUFFER, attachment, GL_TEXTURE_2D, srcName, srcLevel);
+    GLES.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffers[1]);
+    GLES.glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, attachment, GL_TEXTURE_2D, dstName, dstLevel);
+    GLES.glBlitFramebuffer(srcX, srcY, srcX + srcWidth, srcY + srcHeight, dstX, dstY, dstX + srcWidth,
+                           dstY + srcHeight, buffers, GL_NEAREST);
+    // Both are for all formats
+    GLES.glFramebufferTexture2D(GL_READ_FRAMEBUFFER, attachment, GL_TEXTURE_2D, 0, 0);
+    GLES.glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, attachment, GL_TEXTURE_2D, 0, 0);
+
+    if (scissor) GLES.glEnable(GL_SCISSOR_TEST);
+    GLES.glBindFramebuffer(GL_READ_FRAMEBUFFER, prevReadFBO);
+    GLES.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prevDrawFBO);
     CHECK_GL_ERROR
 }
 
@@ -1007,19 +1068,22 @@ void glBindTexture(GLenum target, GLuint texture) {
     LOG()
     LOG_D("glBindTexture(%s, %d)", glEnumToString(target), texture)
     INIT_CHECK_GL_ERROR
-    if (hardware->emulate_texture_buffer && target == GL_TEXTURE_BUFFER) {
-        GLES.glActiveTexture(GL_TEXTURE0 + 15);
+    auto textureObject = GetOrCreateTextureObject(texture);
+    if (!hardware->emulate_texture_buffer || target != GL_TEXTURE_BUFFER) {
+        GLES.glBindTexture(target, texture);
+    } else if (textureObject->buffer) {
+        bind_buffer_texture(textureObject->buffer, textureObject->buffer_format);
+    } else if (texture) {
+        // Nothing but a name until glTexBuffer
+        GLES.glActiveTexture(GL_TEXTURE0 + hardware->buffer_texture_unit);
         GLES.glBindTexture(GL_TEXTURE_2D, texture);
         GLES.glActiveTexture(GL_TEXTURE0 + gl_state->current_tex_unit);
-    } else {
-        GLES.glBindTexture(target, texture);
     }
     CHECK_GL_ERROR_NO_INIT
 
     int currentUnitIndex = GetCurrentTextureUnitIndex();
     auto& currentUnit = GetTextureUnit(currentUnitIndex);
     auto& bindingSlot = currentUnit.GetBindingSlot(ConvertGLEnumToTextureTarget(target));
-    auto textureObject = GetOrCreateTextureObject(texture);
     bindingSlot.Bind(textureObject);
 }
 

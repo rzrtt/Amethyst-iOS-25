@@ -93,6 +93,8 @@ if(MACOS)
                 "-framework Foundation"
                 "-framework QuartzCore"
         )
+        # Otherwise dyld makes other libraries use the functions of the glslang in here, even if they have a newer one
+        target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "LINKER:-unexported_symbol,__Z*")
 else()
         # Android
         find_library(GLSLANG_LIB glslang PATHS ${CMAKE_SOURCE_DIR}/libraries/arm64-v8a/)

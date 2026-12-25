@@ -20,6 +20,7 @@
 #import "TrackedTextField.h"
 #import "UIKit+hook.h"
 #import "ios_uikit_bridge.h"
+#import "sdl_bridge.h"
 
 #include "glfw_keycodes.h"
 #include "utils.h"
@@ -66,6 +67,7 @@ static GameSurfaceView* pojavWindow;
 - (instancetype)initWithMetadata:(NSDictionary *)metadata {
     self = [super init];
     self.metadata = metadata;
+    isUsingSDL = SDLBridge_isNeededBy(metadata);
     return self;
 }
 
@@ -256,6 +258,10 @@ static GameSurfaceView* pojavWindow;
 
     [self.rootView addSubview:self.inputTextField];
 
+    // Posted by audio_capture_bridge.m
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(microphoneUnavailable:)
+        name:@"AmethystMicrophoneUnavailable" object:nil];
+
     [self performSelector:@selector(initCategory_LogView)];
 
     // [self setPreferredFramesPerSecond:1000];
@@ -279,12 +285,11 @@ static GameSurfaceView* pojavWindow;
 - (void)updateAudioSettings {
     NSError *sessionError = nil;
     AVAudioSession *session = AVAudioSession.sharedInstance;
-    // Deactivate before changing category to avoid audio glitches
-    [session setActive:NO error:nil];
+    BOOL allowMicrophone = getPrefBool(@"video.allow_microphone");
 
     AVAudioSessionCategory category;
     AVAudioSessionCategoryOptions options = 0;
-    if(getPrefBool(@"video.allow_microphone")) {
+    if(allowMicrophone) {
         category = AVAudioSessionCategoryPlayAndRecord;
         options |= AVAudioSessionCategoryOptionAllowAirPlay | AVAudioSessionCategoryOptionAllowBluetoothA2DP | AVAudioSessionCategoryOptionDefaultToSpeaker;
     } else {
@@ -293,18 +298,52 @@ static GameSurfaceView* pojavWindow;
     if(!getPrefBool(@"video.silence_other_audio")) {
         options |= AVAudioSessionCategoryOptionMixWithOthers;
     }
-    [session setCategory:category withOptions:options error:&sessionError];
-
-    if(getPrefBool(@"video.allow_microphone")) {
-        [session setPreferredSampleRate:48000.0 error:&sessionError];
-        [session setPreferredIOBufferDuration:0.005 error:&sessionError];
+    // This runs whenever the settings are closed, also during the game. So leave the session alone unless
+    // something has changed, and don't deactivate it: that would end the sound of the game for good.
+    if (![session.category isEqualToString:category] || session.categoryOptions != options) {
+        if (![session setCategory:category withOptions:options error:&sessionError]) {
+            NSLog(@"[Audio] Could not set category %@: %@", category, sessionError);
+        }
+        if (allowMicrophone) {
+            [session setPreferredSampleRate:48000.0 error:&sessionError];
+            [session setPreferredIOBufferDuration:0.005 error:&sessionError];
+        }
+    }
+    if (![session setActive:YES error:&sessionError]) {
+        NSLog(@"[Audio] Could not activate the audio session: %@", sessionError);
     }
 
-    [session setActive:YES error:&sessionError];
-
-    if(getPrefBool(@"video.allow_microphone")) {
+    if (allowMicrophone) {
         [self selectMicrophoneSource];
+        // Ask now, not in the middle of the game when a mod opens the microphone
+        if (session.recordPermission == AVAudioSessionRecordPermissionUndetermined) {
+            [session requestRecordPermission:^(BOOL granted) {
+                NSLog(@"[Audio] Microphone permission granted: %d", granted);
+            }];
+        }
     }
+}
+
+- (void)microphoneUnavailable:(NSNotification *)notification {
+    NSString *reason = notification.userInfo[@"reason"];
+    if ([reason isEqualToString:@"denied"]) {
+        UIKit_showMicrophoneDenied();
+        return;
+    }
+    if (![reason isEqualToString:@"disabled"] || !getPrefBool(@"warnings.microphone_warn")) return;
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:localize(@"microphone.disabled.title", nil)
+        message:localize(@"microphone.disabled.message", nil) preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:localize(@"microphone.disabled.enable", nil)
+    style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        setPrefBool(@"video.allow_microphone", YES);
+        [self updateAudioSettings];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:localize(@"microphone.disabled.ignore", nil)
+    style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        setPrefBool(@"warnings.microphone_warn", NO);
+    }]];
+    [currentVC() presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)selectMicrophoneSource {
@@ -440,6 +479,13 @@ static GameSurfaceView* pojavWindow;
     }
     if ((windowHeight % 2) != 0) {
         --windowHeight;
+    }
+    if (isUsingSDL && self.surfaceView) {
+        // Has to match what MoltenVK calculates for the layer (half to even). It reports a swapchain that
+        // is off by one pixel as suboptimal, and the game then creates a new one for every frame.
+        CALayer *layer = self.surfaceView.layer;
+        windowWidth = rint(layer.bounds.size.width * layer.contentsScale);
+        windowHeight = rint(layer.bounds.size.height * layer.contentsScale);
     }
     CallbackBridge_nativeSendScreenSize(windowWidth, windowHeight);
 }
@@ -694,6 +740,16 @@ static GameSurfaceView* pojavWindow;
     [super pressesEnded:presses withEvent:event];
 }
 
+// Instead of the one above if something else takes the keyboard, for example with Command-Tab
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses) {
+        if (press.key != nil) {
+            [KeyboardInput sendKeyEvent:press.key down:NO];
+        }
+    }
+    [super pressesCancelled:presses withEvent:event];
+}
+
 - (BOOL)prefersPointerLocked {
     return GCMouse.mice.count > 0 && (isGrabbing || virtualMouseEnabled);
 }
@@ -750,11 +806,11 @@ static GameSurfaceView* pojavWindow;
     if (sender.state == UIGestureRecognizerStateRecognized) {
         if (currentHotbarSlot == -1) {
             if (!self.enableMouseGestures) return;
-            CallbackBridge_nativeSendMouseButton(isGrabbing == JNI_TRUE ?
-                GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT, 1, 0);
+            // The click can open or close a menu, so it has to be the same button afterwards
+            int button = isGrabbing == JNI_TRUE ? GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT;
+            CallbackBridge_nativeSendMouseButton(button, 1, 0);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                CallbackBridge_nativeSendMouseButton(isGrabbing == JNI_TRUE ?
-                    GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT, 0, 0);
+                CallbackBridge_nativeSendMouseButton(button, 0, 0);
             });
         } else {
             CallbackBridge_nativeSendKey(currentHotbarSlot, 0, 1, 0);

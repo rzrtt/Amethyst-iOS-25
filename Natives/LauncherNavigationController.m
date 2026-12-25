@@ -136,12 +136,13 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         // Perform token refreshment on startup
         [self setInteractionEnabled:NO forDownloading:NO];
         id callback = ^(id status, BOOL success) {
-            status = [status description];
-            self.progressText.text = status;
-            if (status == nil) {
-                [self setInteractionEnabled:YES forDownloading:NO];
-            } else if (!success) {
-                showDialog(localize(@"Error", nil), status);
+            if (success && status != nil) {
+                self.progressText.text = [status description];
+                return;
+            }
+            [self setInteractionEnabled:YES forDownloading:NO];
+            if (!success) {
+                showDialog(localize(@"Error", nil), [BaseAuthenticator localizedMessageForStatus:status]);
             }
         };
         [BaseAuthenticator.current refreshTokenWithCallback:callback];

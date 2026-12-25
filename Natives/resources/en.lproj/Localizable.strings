@@ -120,6 +120,10 @@
 "login.msa.error.xsts.krverify" = "Your account needs to be verified by your parents before you can continue.\nError code: 2148916236 or 2148916237.";
 "login.msa.error.xsts.underage" = "Your account needs to be linked to a parent account before you can continue.\nError code: 2148916238";
 
+"login.msa.error.xsts.unknown" = "Xbox Live declined this account.\nError code: %@";
+"login.msa.error.response" = "The server sent an unexpected answer. Please try again in a few minutes.\nStep: %@";
+"login.msa.error.unknown" = "Signing in failed for an unknown reason. Please try again.";
+
 "login.msa.progress.acquireAccessToken" = "(1/5) Acquiring the Access token";
 "login.msa.progress.acquireXBLToken" = "(2/5) Acquiring the Xbox Live token";
 "login.msa.progress.acquireXSTS" = "Acquiring XSTS";
@@ -228,7 +232,7 @@
 "preference.title.renderer.debug.angle" = "ANGLE (1.17+) - exports OpenGL 3.2 (Core Profile, limited)";
 "preference.title.renderer.debug.mg" = "MobileGlues (1.17+) - exports OpenGL 4.0, EXPERIMENTAL";
 "preference.title.renderer.debug.zink" = "Zink (Mesa 25) - exports OpenGL 4.1 via MoltenVK";
-"preference.title.renderer.debug.vulkan" = "MoltenVK - native Vulkan via Metal (1.21.6+ snapshots only)";
+"preference.title.renderer.debug.vulkan" = "MoltenVK - native Vulkan via Metal (26.2+)";
 "preference.title.renderer.debug.ltw" = "LTW (1.17+) - OpenGL 3.3 via OpenGL ES/Metal, EXPERIMENTAL";
 
 "Device Info" = "Device Info";
@@ -256,7 +260,7 @@
 "preference.title.debug_server_localhost_only" = "Bind to localhost only";
 "preference.detail.debug_server_localhost_only" = "When ON, the debug server only accepts loopback connections (no LAN access). Turn OFF to connect from a desktop on the same WiFi.";
 
-"preference.detail.renderer" = "Change the OpenGL render engine to use.";
+"preference.detail.renderer" = "Change the OpenGL render engine to use. Minecraft 26.3 and later use Vulkan with Auto and MoltenVK, and OpenGL with everything else.";
 
 "preference.title.resolution" = "Resolution (%)";
 "preference.detail.resolution" = "Allows you to decrease the game resolution.";
@@ -280,6 +284,12 @@
 "preference.title.microphone_source-front" = "Front microphone";
 "preference.title.microphone_source-bottom" = "Bottom microphone";
 "preference.title.microphone_source-back" = "Back microphone";
+"microphone.disabled.title" = "Turn on the microphone?";
+"microphone.disabled.message" = "A mod wants to use the microphone, but microphone input is turned off in the launcher. After turning it on, join your world again so that the mod notices. You can also change this later in the video and audio settings.";
+"microphone.disabled.enable" = "Turn on";
+"microphone.disabled.ignore" = "Don't ask again";
+"microphone.denied.title" = "No access to the microphone";
+"microphone.denied.message" = "iOS does not allow Amethyst to use the microphone. You can change this in the Settings app. iOS closes Amethyst when you do that, so leave your world first.";
 "preference.title.default_gamepad_ctrl" = "Controller configuration";
 "preference.title.hardware_hide" = "Hide controls when hardware is connected";
 "preference.detail.hardware_hide" = "Enable the behaviour of automatically disabling the on-screen control overlay when a mouse or game controller is connected.";

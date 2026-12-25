@@ -216,7 +216,10 @@
               @"hasDetail": @YES,
               @"icon": @"mic",
               @"type": self.typeSwitch,
-              @"requestReload": @YES
+              @"requestReload": @YES,
+              @"action": ^(BOOL enabled){
+                  if (enabled) UIKit_requestMicrophonePermission();
+              }
             },
             @{@"key": @"microphone_source",
               @"hasDetail": @YES,
