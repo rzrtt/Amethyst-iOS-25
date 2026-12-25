@@ -344,7 +344,7 @@ bool checkIfAtomicCounterBufferEmulated(const std::string& glslCode) {
 
 std::string GLSLtoGLSLES(const char* glsl_code, GLenum glsl_type, uint essl_version, uint glsl_version, int& return_code) {
     std::string sha256_string(glsl_code);
-    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|5"; // Changes with this file
+    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|6"; // Changes with this file
     const char* cachedESSL = Cache::get_instance().get(sha256_string.c_str());
     if (cachedESSL) {
         LOG_D("GLSL Hit Cache:\n%s\n-->\n%s", glsl_code, cachedESSL)
@@ -859,6 +859,19 @@ std::string spirv_to_essl(std::vector<unsigned int> spirv, uint essl_version, in
     return essl;
 }
 
+// Iris gives every vertex of an entity its ids as unsigned numbers and reads them as an ivec3. OpenGL allows that, but Metal
+// then refuses the whole shader, and all entities are missing. Nothing else in the game has an ivec3 as its input
+static void read_unsigned_ids(std::string& essl) {
+    static const std::regex declaration(R"(\bin ((?:highp |mediump |lowp )?)ivec3 (\w+);)");
+    std::smatch match;
+    for (size_t pos = 0; std::regex_search(essl.cbegin() + pos, essl.cend(), match, declaration);) {
+        const std::string precision = match[1], name = match[2], rest(match[0].second, essl.cend());
+        const std::string start = essl.substr(0, pos + match.position()) + "in " + precision + "uvec3 " + name + ";";
+        essl = start + std::regex_replace(rest, std::regex("\\b" + name + "\\b"), "ivec3(" + name + ")");
+        pos = start.length();
+    }
+}
+
 static bool glslang_inited = false;
 std::string GLSLtoGLSLES_2(const char *glsl_code, GLenum glsl_type, uint essl_version, int& return_code) {
 	bool atomicCounterEmulated = false;
@@ -891,6 +904,7 @@ std::string GLSLtoGLSLES_2(const char *glsl_code, GLenum glsl_type, uint essl_ve
     }
     essl = processOutColorLocations(essl);
     essl = forceSupporterOutput(essl);
+    if (glsl_type == GL_VERTEX_SHADER) read_unsigned_ids(essl);
 
     LOG_D("Originally GLSL to GLSL ES Complete: \n%s", essl.c_str())
     return_code = errc;
