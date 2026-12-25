@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <libgen.h>
 #include <mach/mach.h>
+#include <os/proc.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -355,7 +356,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     } else {
         allocmem = getPrefInt(@"java.allocated_memory");
     }
-    NSLog(@"[JavaLauncher] Max RAM allocation is set to %d MB", allocmem);
+    NSLog(@"[JavaLauncher] Max RAM allocation is set to %d MB, iOS allows %zu MB for everything", allocmem, os_proc_available_memory() >> 20);
     if (!validateVirtualMemorySpace(allocmem)) {
         UIKit_returnToSplitView();
         if (getEntitlementValue(@"com.apple.developer.kernel.increased-memory-limit")) {
