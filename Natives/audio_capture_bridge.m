@@ -8,8 +8,12 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #include <stdatomic.h>
+#include <stdio.h>
 
 #include "jni.h"
+
+// The launcher only writes stdout to latestlog.txt. For apps, NSLog goes to the system log alone.
+#define NSLog(...) printf("%s\n", [NSString stringWithFormat:__VA_ARGS__].UTF8String)
 
 // SurfaceViewController listens to this one to tell the player why a mod got no microphone.
 // userInfo[@"reason"] is @"disabled" (launcher setting) or @"denied" (iOS permission).
