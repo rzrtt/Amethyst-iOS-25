@@ -28,7 +28,7 @@ from minecraft import Game, add_fabric, arguments, download  # noqa: E402
 
 # SDL_scancode.h
 KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2 = 26, 4, 6, 23, 25, 40, 41, 59
-KEY_CONTROL, KEY_F1 = 224, 58
+KEY_CONTROL = 224
 
 
 def prepare(work):
@@ -202,15 +202,18 @@ class SDLGame(Game):
 
     def look_from_above(self, size):
         """There are blocks in most of the picture, which takes hardly any space without them"""
-        for command in ('/gamemode spectator', '/execute positioned over motion_blocking_no_leaves run tp @s ~ ~10 ~ 0 45'):
+        for command, answer in (
+                ('/gamemode spectator', 'Set own game mode to Spectator Mode'),
+                ('/execute positioned over motion_blocking_no_leaves run tp @s ~ ~10 ~ 0 45', 'Teleported Tester to .*'),
+                ('/execute at @s run summon cow ^ ^ ^5 {NoAI:1b,NoGravity:1b,Rotation:[90f,0f],CustomName:"Cow",CustomNameVisible:1b}',
+                 'Summoned new Cow')):
             self.press(KEY_T)
             self.wait(r'\[host\] relative mouse 0', 20)
             time.sleep(1)
-            self.type(command)
+            self.send(*[f'text {command[i:i + 7]}' for i in range(0, len(command), 7)])  # AmethystSDLEvent has no room for more
             self.press(KEY_ENTER)
             self.wait(r'\[host\] relative mouse 1', 30)
-        self.wait(r'Teleported Tester to .*', 20)
-        self.press(KEY_F1)
+            self.wait(answer, 30)
         time.sleep(30 if os.environ.get('SHADERPACK') else 10)
         assert self.screenshot('7-from-above', size, 60) > 100000, 'there are no blocks'
         errors = gles.errors(self.log_path)

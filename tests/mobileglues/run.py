@@ -27,14 +27,17 @@ import gles  # noqa: E402
 from minecraft import Game, add_fabric, arguments, download  # noqa: E402
 
 # GLFW
-KEY_T, KEY_ENTER, KEY_F1 = 84, 257, 290
+KEY_T, KEY_ENTER = 84, 257
 WIDTH, HEIGHT = 1280, 720
 WORLD = 'New World'
 
 SCENE = [
     '/gamerule advance_time false', '/gamerule advance_weather false', '/gamerule spawn_mobs false',
     '/time set noon', '/weather clear', '/kill @e[type=!player]', '/gamemode spectator',
-    '/execute positioned over motion_blocking run tp @s ~ ~20 ~ 0 25'
+    '/execute positioned over motion_blocking run tp @s ~ ~20 ~ 0 25',
+    # An entity, its name and a block that is drawn like one, right in front of the player
+    '/execute at @s run summon cow ^ ^-1 ^7 {NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[90f,0f],CustomName:"Cow",CustomNameVisible:1b}',
+    '/execute at @s run setblock ^3 ^ ^7 chest'
 ]
 
 
@@ -121,8 +124,7 @@ class Round(Game):
         self.picture('3-commands')
 
     def view(self, seconds=15):
-        """The world without the interface, after all chunks had some time to load"""
-        self.press(KEY_F1)
+        """After all chunks had some time to load and the chat has disappeared"""
         time.sleep(seconds)
         self.send('frames')  # starts counting
         time.sleep(10)

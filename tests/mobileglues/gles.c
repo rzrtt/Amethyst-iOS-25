@@ -115,6 +115,51 @@ EXPORT void glUseProgram(GLuint program) {
     }
 }
 
+// Metal refuses a shader that reads signed numbers where the buffer has unsigned ones or the other way round, and the draw is
+// missing. OpenGL allows that, so this has to be found here. The first draws of a program are enough for it.
+static void checkAttributes(void) {
+    static __typeof__(&glGetIntegerv) getInteger;
+    static int draws[4096];
+    GLint program = 0, count = 0;
+    if (!getInteger) getInteger = GL(glGetIntegerv);
+    getInteger(GL_CURRENT_PROGRAM, &program);
+    if (!program || program >= 4096 || draws[program]++ >= 20) return;
+    GL(glGetProgramiv)(program, GL_ACTIVE_ATTRIBUTES, &count);
+    for (int i = 0; i < count; i++) {
+        char name[128], text[256];
+        GLint size, enabled = 0, type = 0;
+        GLenum kind;
+        GL(glGetActiveAttrib)(program, i, sizeof(name), NULL, &size, &kind, name);
+        const bool isSigned = kind == GL_INT || (kind >= GL_INT_VEC2 && kind <= GL_INT_VEC4);
+        const bool isUnsigned = kind == GL_UNSIGNED_INT || (kind >= GL_UNSIGNED_INT_VEC2 && kind <= GL_UNSIGNED_INT_VEC4);
+        const GLint place = GL(glGetAttribLocation)(program, name);
+        if (place < 0 || (!isSigned && !isUnsigned)) continue;
+        GL(glGetVertexAttribiv)(place, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+        GL(glGetVertexAttribiv)(place, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type);
+        if (enabled && isSigned != (type == GL_BYTE || type == GL_SHORT || type == GL_INT)) {
+            snprintf(text, sizeof(text), "the shader reads %s with the wrong sign, Metal would draw nothing", name);
+            report(0, GL_DEBUG_TYPE_ERROR_KHR, 0, 0, 0, text, NULL);
+        }
+    }
+}
+
+#define DRAW(name, parameters, arguments) \
+    EXPORT void name parameters { \
+        static __typeof__(&name) real; \
+        if (!real) real = GL(name); \
+        checkAttributes(); \
+        real arguments; \
+    }
+
+void glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instances, GLint base);
+DRAW(glDrawElementsInstancedBaseVertex, (GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instances, GLint base),
+     (mode, count, type, indices, instances, base))
+DRAW(glDrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instances),
+     (mode, count, type, indices, instances))
+DRAW(glDrawElements, (GLenum mode, GLsizei count, GLenum type, const void *indices), (mode, count, type, indices))
+DRAW(glDrawArraysInstanced, (GLenum mode, GLint first, GLsizei count, GLsizei instances), (mode, first, count, instances))
+DRAW(glDrawArrays, (GLenum mode, GLint first, GLsizei count), (mode, first, count))
+
 static const char *extensions[1024];
 
 static int countExtensions(void) {
