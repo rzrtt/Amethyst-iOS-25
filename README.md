@@ -13,6 +13,7 @@ report problems with it to them.
 - **Voice chat mods no longer close the app** if they cannot use the microphone. The launcher tells what is
   missing: the setting in the launcher or the permission of iOS.
 - Hardware keyboards don't type every character twice in Minecraft 26.1 and 26.2 any more.
+- Sodium draws blocks again in Minecraft 26.2 with MobileGlues, with a fix from MobileGlues 1.3.5.
 
 ## Installing
 
@@ -33,8 +34,9 @@ On a Mac with Xcode 16, JDK 8 and `brew install make wget ldid`:
 gmake package PLATFORM=2 SDKPATH="$(xcrun --sdk iphoneos --show-sdk-path)"
 ```
 
-Everything that gets downloaded for it is pinned by checksum. `tests/sdl3/run.py` plays the real game on Linux
-with the SDL driver, which also happens for every pull request.
+Everything that gets downloaded for it is pinned by checksum. Two tests work without a device:
+`tests/sdl3/run.py` plays the real game on Linux with the SDL driver, with and without Fabric, which also
+happens for every pull request. `tests/simulator/run.py` starts the finished app in the iPad simulator.
 
 ## Third party components and their licenses
 - [Caciocavallo](https://github.com/PojavLauncherTeam/caciocavallo): [GNU GPLv2 License](https://github.com/PojavLauncherTeam/caciocavallo/blob/master/LICENSE).
