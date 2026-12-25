@@ -222,11 +222,16 @@ std::string process_uniform_declarations(const std::string& glslCode) {
     size_t chunk_start = 0;
     const size_t length = glslCode.length();
     const std::vector<std::string> precision_kws = {"highp", "lowp", "mediump"};
+    // Not a part of a longer name like uniformFog
+    const auto is_part_of_name = [&](size_t pos) {
+        return pos < length && (std::isalnum((unsigned char)glslCode[pos]) || glslCode[pos] == '_');
+    };
 
     result.reserve(glslCode.length());
 
     while (scan_pos < length) {
-        if (glslCode.compare(scan_pos, 7, "uniform") == 0) {
+        if (glslCode.compare(scan_pos, 7, "uniform") == 0 && !is_part_of_name(scan_pos + 7) &&
+            (scan_pos == 0 || !is_part_of_name(scan_pos - 1))) {
             if (scan_pos > chunk_start) {
                 result.append(glslCode, chunk_start, scan_pos - chunk_start);
             }
@@ -339,7 +344,7 @@ bool checkIfAtomicCounterBufferEmulated(const std::string& glslCode) {
 
 std::string GLSLtoGLSLES(const char* glsl_code, GLenum glsl_type, uint essl_version, uint glsl_version, int& return_code) {
     std::string sha256_string(glsl_code);
-    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|2"; // 2: without VULKAN
+    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|3"; // Changes with this file
     const char* cachedESSL = Cache::get_instance().get(sha256_string.c_str());
     if (cachedESSL) {
         LOG_D("GLSL Hit Cache:\n%s\n-->\n%s", glsl_code, cachedESSL)
