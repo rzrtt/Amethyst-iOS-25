@@ -344,7 +344,7 @@ bool checkIfAtomicCounterBufferEmulated(const std::string& glslCode) {
 
 std::string GLSLtoGLSLES(const char* glsl_code, GLenum glsl_type, uint essl_version, uint glsl_version, int& return_code) {
     std::string sha256_string(glsl_code);
-    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|3"; // Changes with this file
+    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|4"; // Changes with this file
     const char* cachedESSL = Cache::get_instance().get(sha256_string.c_str());
     if (cachedESSL) {
         LOG_D("GLSL Hit Cache:\n%s\n-->\n%s", glsl_code, cachedESSL)
@@ -621,36 +621,12 @@ void process_sampler_buffer(std::string& source) { // a simplized version, shoul
 
     rewrite_buffer_fetches(source);
 
-    const char* boundaryProtection = R"(
-ivec2 bufferCoords(int index) {
-    int width = u_BufferTexWidth;
-    int x = index % width;
-    int y = index / width;
-    if (y >= u_BufferTexHeight) {
-        y = u_BufferTexHeight - 1;
-        x = width - 1;
-    }
-    return ivec2(x, y);
-}
-)";
-
-    source = std::regex_replace(
-        source,
-        std::regex("texelFetch\\((\\w+)\\s*,\\s*ivec2\\(([^)]+)\\)\\s*,\\s*0\\)"),
-        "texelFetch($1, bufferCoords($2), 0)"
-    );
-
-    size_t insertion_point = find_insertion_point(source);
-    if (insertion_point != std::string::npos) {
-        source.insert(insertion_point, boundaryProtection);
-    }
-
     const char* uniformDecl = R"(
 uniform int u_BufferTexWidth;
 uniform int u_BufferTexHeight;
 )";
 
-    insertion_point = find_insertion_point(source);
+    size_t insertion_point = find_insertion_point(source);
     if (insertion_point != std::string::npos) {
         insertion_point = source.find('\n', insertion_point);
         if (insertion_point != std::string::npos) {

@@ -47,6 +47,13 @@ GLAPI GLAPIENTRY void glCopyTexSubImage2D(GLenum target, GLint level,
                                           GLint xoffset, GLint yoffset, GLint x,
                                           GLint y, GLsizei width,
                                           GLsizei height);
+GLAPI GLAPIENTRY void glCopyImageSubData(GLuint srcName, GLenum srcTarget,
+                                         GLint srcLevel, GLint srcX, GLint srcY,
+                                         GLint srcZ, GLuint dstName,
+                                         GLenum dstTarget, GLint dstLevel,
+                                         GLint dstX, GLint dstY, GLint dstZ,
+                                         GLsizei srcWidth, GLsizei srcHeight,
+                                         GLsizei srcDepth);
 GLAPI GLAPIENTRY void glRenderbufferStorage(GLenum target,
                                             GLenum internalFormat,
                                             GLsizei width, GLsizei height);

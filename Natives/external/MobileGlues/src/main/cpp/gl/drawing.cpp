@@ -152,6 +152,7 @@ void glMemoryBarrier(GLbitfield barriers) {
         barriers |= GL_ATOMIC_COUNTER_BARRIER_BIT;
         barriers |= GL_SHADER_STORAGE_BARRIER_BIT;
     }
+    if (hardware->es_version < 310) return; // no shader can write into memory there
     GLES.glMemoryBarrier(barriers);
     CHECK_GL_ERROR
 }
