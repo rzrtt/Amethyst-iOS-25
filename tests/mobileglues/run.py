@@ -95,7 +95,8 @@ class Round(Game):
         if library:
             command.append(f'-Dorg.lwjgl.opengl.libname={library}')
             environment.update(MOBILEGLUES=library, EGL_LIBRARY=f'{native}/gles/libEGL.so',
-                               LD_LIBRARY_PATH=f'{native}/gles', MG_DIR_PATH=f'{self.directory}/MG')
+                               LD_LIBRARY_PATH=f'{native}/gles', MG_DIR_PATH=f'{self.directory}/MG',
+                               ANGLE_FEATURE_OVERRIDES_DISABLED='provokingVertex')
             os.mkdir(f'{self.directory}/MG')
             with open(f'{self.directory}/MG/config.json', 'w') as file:
                 json.dump(MOBILEGLUES_CONFIG, file)

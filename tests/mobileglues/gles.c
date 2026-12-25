@@ -84,12 +84,17 @@ EXPORT EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface
     return result;
 }
 
-// Metal takes a flat value from the first corner of a triangle. If OpenGL wants the last one, the ANGLE on an iPad copies the
-// indices of every draw and runs out of memory with shader packs, so MobileGlues has to ask for the first one as well
+// Metal takes a flat value from the first corner of a triangle. As long as OpenGL wants the last one, the ANGLE on an iPad
+// copies the indices of every draw, and a shader pack uses up the memory with that. So MobileGlues has to ask for the first
+// one. The ANGLE in here cannot switch, run.py makes it take the first one all the time.
 #define GL_FIRST_VERTEX_CONVENTION_ANGLE 0x8E4D
-#define GL_PROVOKING_VERTEX_ANGLE 0x8E4F
 
+static GLenum flatCorner;
 static bool flatShaders[4096], flatPrograms[4096];
+
+EXPORT void glProvokingVertexANGLE(GLenum corner) {
+    flatCorner = corner;
+}
 
 EXPORT void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *source, const GLint *length) {
     for (int i = 0; i < count && shader < 4096; i++) flatShaders[shader] |= strstr(source[i], "flat out ") != NULL;
@@ -105,9 +110,7 @@ EXPORT void glUseProgram(GLuint program) {
     static __typeof__(&glUseProgram) real;
     if (!real) real = GL(glUseProgram);
     real(program);
-    GLint corner = GL_FIRST_VERTEX_CONVENTION_ANGLE;
-    if (program < 4096 && flatPrograms[program]) GL(glGetIntegerv)(GL_PROVOKING_VERTEX_ANGLE, &corner);
-    if (corner != GL_FIRST_VERTEX_CONVENTION_ANGLE) {
+    if (program < 4096 && flatPrograms[program] && flatCorner != GL_FIRST_VERTEX_CONVENTION_ANGLE) {
         report(0, GL_DEBUG_TYPE_ERROR_KHR, 0, 0, 0, "flat values from the last corner", NULL);
     }
 }
@@ -123,12 +126,13 @@ static int countExtensions(void) {
     if (count) return count;
     GLint all = 0;
     GL(glGetIntegerv)(GL_NUM_EXTENSIONS, &all);
-    for (int i = 0; i < all && count < 1024; i++) {
+    for (int i = 0; i < all && count < 1023; i++) {
         const char *name = (const char *)GL(glGetStringi)(GL_EXTENSIONS, i);
         bool keep = true;
         for (size_t j = 0; j < sizeof(missing) / sizeof(*missing); j++) keep &= strcmp(name, missing[j]) != 0;
         if (keep) extensions[count++] = name;
     }
+    extensions[count++] = "GL_ANGLE_provoking_vertex";
     return count;
 }
 
