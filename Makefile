@@ -105,10 +105,6 @@ $(error PLATFORM is not valid.)
 endif
 
 POJAV_BUNDLE_DIR      ?= $(OUTPUTDIR)/AngelAuraAmethyst.app
-POJAV_JRE8_DIR        ?= $(SOURCEDIR)/depends/java-8-openjdk
-POJAV_JRE17_DIR       ?= $(SOURCEDIR)/depends/java-17-openjdk
-POJAV_JRE21_DIR       ?= $(SOURCEDIR)/depends/java-21-openjdk
-POJAV_JRE25_DIR       ?= $(SOURCEDIR)/depends/java-25-openjdk
 
 # Function to use later for checking dependencies
 METHOD_DEPCHECK   = $(shell $(1) >/dev/null 2>&1 && echo 1)
@@ -153,18 +149,6 @@ METHOD_PACKAGE = \
 	fi; \
 	if [ '$(SLIMMED)' = '1' ] || [ '$(SLIMMED_ONLY)' = '1' ]; then \
 		zip --symlinks -r $(OUTPUTDIR)/org.angelauramc.amethyst.slimmed-$(VERSION)-$(PLATFORM_NAME)$$IPA_SUFFIX Payload --exclude='Payload/AngelAuraAmethyst.app/java_runtimes/*'; \
-	fi
-
-# Function to download and unpack Java runtimes.
-METHOD_JAVA_UNPACK = \
-	cd $(SOURCEDIR)/depends; \
-	if [ ! -f "java-$(1)-openjdk/release" ] && [ ! -f "$(ls jre$(1)-*.tar.xz)" ]; then \
-		if [ "$(RUNNER)" != "1" ]; then \
-			wget '$(2)' -q --show-progress; \
-			unzip jre*-ios-aarch64.zip && rm jre*-ios-aarch64.zip; \
-		fi; \
-		mkdir -p java-$(1)-openjdk; \
-		tar xvf jre$(1)-*.tar.xz -C java-$(1)-openjdk; \
 	fi
 
 # Function to codesign binaries.
@@ -241,6 +225,7 @@ help:
 	echo '    make native                         Builds the native app'
 	echo '    make java                           Builds the Java app'
 	echo '    make jre                            Downloads/unpacks the iOS JREs'
+	echo '    make lwjgl34                        Downloads LWJGL 3.4 and builds SDL 3'
 	echo '    make assets                         Compiles Assets.xcassets'
 	echo '    make payload                        Makes Payload/AngelAuraAmethyst.app'
 	echo '    make package                        Builds ipa of Angel Aura Amethyst'
@@ -285,29 +270,18 @@ java:
 
 jre: native
 	echo '[Amethyst v$(VERSION)] jre - start'
-	mkdir -p $(SOURCEDIR)/depends
-	cd $(SOURCEDIR)/depends; \
-	$(call METHOD_JAVA_UNPACK,8,'https://crystall1ne.dev/cdn/amethyst-ios/jre8-ios-aarch64.zip'); \
-	$(call METHOD_JAVA_UNPACK,17,'https://crystall1ne.dev/cdn/amethyst-ios/jre17-ios-aarch64.zip'); \
-	$(call METHOD_JAVA_UNPACK,21,'https://crystall1ne.dev/cdn/amethyst-ios/jre21-ios-aarch64.zip'); \
-	if [ -f "$(ls jre*.tar.xz)" ]; then rm $(SOURCEDIR)/depends/jre*.tar.xz; fi; \
-	cd $(SOURCEDIR); \
-	bash $(SOURCEDIR)/scripts/build_jre25.sh; \
-	python3 $(SOURCEDIR)/scripts/patch_jre_mirror_runtime.py 17 $(POJAV_JRE17_DIR)/lib/server/libjvm.dylib; \
-	python3 $(SOURCEDIR)/scripts/patch_jre_mirror_runtime.py --check 17 $(POJAV_JRE17_DIR)/lib/server/libjvm.dylib; \
-	python3 $(SOURCEDIR)/scripts/patch_jre_mirror_runtime.py 21 $(POJAV_JRE21_DIR)/lib/server/libjvm.dylib; \
-	python3 $(SOURCEDIR)/scripts/patch_jre_mirror_runtime.py --check 21 $(POJAV_JRE21_DIR)/lib/server/libjvm.dylib; \
-	rm -rf $(SOURCEDIR)/depends/java-{8,17,21}-openjdk/{ASSEMBLY_EXCEPTION,bin,include,jre,legal,LICENSE,man,THIRD_PARTY_README,lib/{ct.sym,jspawnhelper,libjsig.dylib,src.zip,tools.jar}}; \
-	$(call METHOD_DIRCHECK,$(OUTPUTDIR)/java_runtimes); \
-	cp -R $(POJAV_JRE8_DIR) $(OUTPUTDIR)/java_runtimes; \
-	cp -R $(POJAV_JRE17_DIR) $(OUTPUTDIR)/java_runtimes; \
-	cp -R $(POJAV_JRE21_DIR) $(OUTPUTDIR)/java_runtimes; \
-	cp -R $(POJAV_JRE25_DIR) $(OUTPUTDIR)/java_runtimes; \
-	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-8-openjdk/lib; \
-	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-17-openjdk/lib;
-	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-21-openjdk/lib
-	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-25-openjdk/lib
+	bash $(SOURCEDIR)/scripts/fetch_runtimes.sh $(OUTPUTDIR)
+	for version in 8 17 21 25; do \
+		cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-$$version-openjdk/lib || exit 1; \
+	done
 	echo '[Amethyst v$(VERSION)] jre - end'
+
+# Minecraft 26.3 and later
+lwjgl34:
+	echo '[Amethyst v$(VERSION)] lwjgl34 - start'
+	python3 $(SOURCEDIR)/scripts/fetch_lwjgl34.py $(WORKINGDIR)/lwjgl34
+	bash $(SOURCEDIR)/scripts/build_sdl3.sh $(WORKINGDIR)/lwjgl34/Frameworks/lwjgl34
+	echo '[Amethyst v$(VERSION)] lwjgl34 - end'
 
  dep_mg:
 	echo '[Amethyst v$(VERSION)] dep_mg - start'
@@ -344,9 +318,11 @@ assets:
 	fi
 	echo '[Amethyst v$(VERSION)] assets - end'
 
-payload: native dep_mg java jre assets
+payload: native dep_mg java jre lwjgl34 assets
 	echo '[Amethyst v$(VERSION)] payload - start'
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs)
+	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs_lwjgl33)
+	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs_lwjgl34)
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo)
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo17)
 	cp -R $(SOURCEDIR)/Natives/resources/en.lproj/LaunchScreen.storyboardc $(WORKINGDIR)/AngelAuraAmethyst.app/Base.lproj/ || exit 1
@@ -354,6 +330,12 @@ payload: native dep_mg java jre assets
 	cp $(WORKINGDIR)/*.dylib $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/ || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/others/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
 	cp $(SOURCEDIR)/JavaApp/build/*.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
+	# JavaLauncher.m puts one of these two folders on the class path, depending on the game
+	mv $(WORKINGDIR)/AngelAuraAmethyst.app/libs/lwjgl.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs_lwjgl33/
+	mv $(WORKINGDIR)/AngelAuraAmethyst.app/libs/audio.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs_lwjgl34/
+	cp $(WORKINGDIR)/lwjgl34/libs_lwjgl34/*.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs_lwjgl34/ || exit 1
+	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/lwjgl34)
+	cp $(WORKINGDIR)/lwjgl34/Frameworks/lwjgl34/*.dylib $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/lwjgl34/ || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/caciocavallo/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/caciocavallo17/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo17 || exit 1
 	$(call METHOD_DIRCHECK,$(OUTPUTDIR)/Payload)
@@ -444,4 +426,4 @@ clean:
 
 		
 
-.PHONY: all clean check native java jre package dsym deploy help
+.PHONY: all clean check native java jre lwjgl34 package dsym deploy help
