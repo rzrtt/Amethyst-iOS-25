@@ -15,6 +15,7 @@ import hashlib
 import io
 import os
 import re
+import struct
 import subprocess
 import sys
 import tarfile
@@ -51,6 +52,7 @@ JNA = (MINECRAFT + 'net/java/dev/jna/jna/5.19.1-mojang/jna-5.19.1-mojang.jar',
        '2ce5fab1e6e4b45533c9894e50c6067274b1540e045b31174de546dbc5f4cd78')
 MOLTENVK = ('https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-ios.tar',
             'b5d947b1660e6e9fed40b9cd2387e160aaab9e80b775c0cef7e14059405178c1')
+MH_WEAK_DEFINES, MH_BINDS_TO_WEAK, LC_DYLD_INFO_ONLY = 0x8000, 0x10000, 0x80000022
 
 
 def download(url, sha256):
@@ -91,9 +93,28 @@ def read_native(data, name):
         return jar.read(matches[0])
 
 
+def use_own_functions(data):
+    """If several libraries contain the same inline function of C++, dyld makes all of them use the first one. The first
+    one of glslang is in MobileGlues, which has an older version, and libshaderc crashes with that. Without the list of
+    these functions every library uses its own, their addresses are in there as well."""
+    flags, = struct.unpack_from('<I', data, 24)
+    if data[:4] != b'\xcf\xfa\xed\xfe' or not flags & MH_WEAK_DEFINES:
+        return data
+    data = bytearray(data)
+    struct.pack_into('<I', data, 24, flags & ~(MH_WEAK_DEFINES | MH_BINDS_TO_WEAK))
+    position = 32
+    for _ in range(struct.unpack_from('<I', data, 16)[0]):
+        command, size = struct.unpack_from('<2I', data, position)
+        if command == LC_DYLD_INFO_ONLY:
+            struct.pack_into('<2I', data, position + 24, 0, 0)  # weak_bind_off, weak_bind_size
+            return data
+        position += size
+    sys.exit('[lwjgl34] ERROR: the list of shared functions has an unknown format')
+
+
 def write_native(data, path):
     with open(path, 'wb') as file:
-        file.write(data)
+        file.write(use_own_functions(data))
     os.chmod(path, 0o755)
     if sys.platform != 'darwin':
         print(f'[lwjgl34] WARNING: {path} still has the paths of macOS')
