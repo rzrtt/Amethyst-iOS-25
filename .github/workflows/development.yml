@@ -115,3 +115,69 @@ jobs:
             build/${{ matrix.graphics }}/crash-reports
             build/${{ matrix.graphics }}/hs_err*
           retention-days: 14
+
+  mobileglues:
+    name: Minecraft 26.2 with MobileGlues${{ matrix.mods && ', Sodium and Iris' }}
+    if: github.event_name != 'workflow_dispatch' || inputs.game
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: vanilla
+          - name: sodium
+            fabric: 0.20.1
+            mods: >-
+              https://cdn.modrinth.com/data/AANobbMI/versions/xJZxADzI/sodium-fabric-0.9.2%2Bmc26.2.jar
+              https://cdn.modrinth.com/data/YL57xq9U/versions/gxZWWnKH/iris-fabric-1.11.4%2Bmc26.2.jar
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      # ANGLE is from the same month as the one in the app
+      - name: Install Mesa and ANGLE
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends libdrm2 libegl-dev libegl-mesa0 libgl1-mesa-dri libgles-dev libglx0 libvulkan-dev libx11-6 libxcb1 libxext6
+          curl --fail --location --silent --show-error --retry 3 --output electron.zip https://github.com/electron/electron/releases/download/v33.0.0/electron-v33.0.0-linux-x64.zip
+          echo '497ff71b2cacfc0a001fcfd3d852fd758e20604622ddfa2932dc32074c48af66  electron.zip' | sha256sum --check
+          unzip -q electron.zip '*.so*' vk_swiftshader_icd.json -d build/angle
+
+      - name: Restore MobileGlues
+        id: library
+        uses: actions/cache@v4
+        with:
+          path: build/mobileglues/libmobileglues.so
+          key: mobileglues-${{ hashFiles('Natives/external/MobileGlues/src/main/cpp/**', 'tests/mobileglues/CMakeLists.txt') }}
+
+      - name: Build MobileGlues
+        if: steps.library.outputs.cache-hit != 'true'
+        run: |
+          cmake -S tests/mobileglues -B build/mobileglues -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build/mobileglues -j4 --target mobileglues
+
+      - name: Play
+        run: python3 tests/mobileglues/run.py build build/angle build/mobileglues/libmobileglues.so
+        env:
+          MINECRAFT_VERSION: '26.2'
+          FABRIC_LOADER: ${{ matrix.fabric }}
+          MODS: ${{ matrix.mods }}
+
+      - name: Upload logs and pictures
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: game-mobileglues-${{ matrix.name }}
+          path: |
+            build/rounds/*/*.png
+            build/rounds/*/game.log
+            build/rounds/*/crash-reports
+            build/rounds/*/hs_err*
+          retention-days: 14

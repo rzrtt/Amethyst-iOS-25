@@ -21,7 +21,7 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tests'))
-from minecraft import VERSION, add_fabric, download, fetch  # noqa: E402
+from minecraft import Game, add_fabric, arguments, download  # noqa: E402
 
 # SDL_scancode.h
 KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2 = 26, 4, 6, 23, 25, 40, 41, 59
@@ -66,68 +66,23 @@ def prepare(work):
     return classpath, version
 
 
-class Game:
+class SDLGame(Game):
     def __init__(self, work, graphics):
         classpath, version = prepare(work)
-        self.directory = f'{work}/{graphics}'
-        shutil.rmtree(self.directory, ignore_errors=True)
-        os.makedirs(self.directory)
-        with open(f'{self.directory}/options.txt', 'w') as file:
-            file.write('\n'.join(['onboardAccessibility:false', 'guiScale:2', 'renderDistance:2', 'simulationDistance:5',
-                                  'maxFps:30', 'tutorialStep:none', 'pauseOnLostFocus:false', 'soundCategory_master:0.0']))
-        for link in os.environ.get('MODS', '').split():
-            fetch(link, f"{self.directory}/mods/{link.rsplit('/', 1)[-1]}")
-        pipe = f'{self.directory}/pipe'
-        os.mkfifo(pipe)
-        self.log_path = f'{self.directory}/game.log'
-        self.position = 0
+        super().__init__(f'{work}/{graphics}', ['renderDistance:2', 'simulationDistance:5', 'maxFps:30'])
         # The options of JavaLauncher.m that matter here
-        command = [
+        self.start([
             'java', '-Xmx2500M', '-XX:+UseParallelGC', '-XX:-UseCompressedClassPointers', '-XX:StackShadowPages=32',
             '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow',
             '--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED',
-            f'-agentpath:{work}/native/libhost.so={work}/native/libSDL3.so,{pipe},{graphics}',
+            f'-agentpath:{work}/native/libhost.so={work}/native/libSDL3.so,{self.pipe_path},{graphics}',
             f'-javaagent:{work}/agent.jar=', '-Damethyst.sdl=true', f'-Djava.library.path={work}/native',
             f'-Djna.boot.library.path={work}/native', '-Djna.nounpack=true', '-Dorg.lwjgl.system.allocator=system',
             '-Drenderpearl.vulkan.allowcpudevice=true',  # only here, lavapipe is one
-            *version['jvm'], '-cp', ':'.join(classpath), version['mainClass'],
-            '--username', 'Tester', '--version', VERSION, '--gameDir', self.directory, '--assetsDir', f'{work}/assets',
-            '--assetIndex', version['assetIndex']['id'], '--uuid', '0' * 32, '--accessToken', '0', '--versionType', 'release']
-        with open(self.log_path, 'w') as log:
-            self.process = subprocess.Popen(command, cwd=self.directory, stdout=log, stderr=subprocess.STDOUT)
-        # For reading as well, otherwise this waits forever if the game does not even start
-        self.pipe = os.fdopen(os.open(pipe, os.O_RDWR), 'w', buffering=1)
-
-    def send(self, *commands):
-        for command in commands:
-            self.pipe.write(command + '\n')
-            time.sleep(0.15)
-
-    def press(self, *keys):
-        self.send(*[f'key {key} 1' for key in keys], *[f'key {key} 0' for key in reversed(keys)])
-
-    def click(self, x, y):
-        self.send(f'motion {x} {y}', 'button 1 1', 'button 1 0')
+            *version['jvm'], '-cp', ':'.join(classpath), version['mainClass'], *arguments(work, version, self.directory)])
 
     def type(self, text):
         self.send(*[f'text {character}' for character in text])
-
-    def wait(self, pattern, timeout):
-        """Looks for a new line in the log"""
-        end = time.time() + timeout
-        while time.time() < end:
-            with open(self.log_path, errors='replace') as log:
-                log.seek(self.position)
-                text = log.read()
-            match = re.search(pattern, text)
-            if match:
-                self.position += len(text[:match.end()].encode(errors='replace'))
-                print(f'ok    {match.group(0).strip()}', flush=True)
-                return match
-            if self.process.poll() is not None:
-                raise AssertionError(f'the game ended with {self.process.returncode} while waiting for "{pattern}"')
-            time.sleep(0.5)
-        raise AssertionError(f'"{pattern}" did not show up within {timeout} s')
 
     def screenshots(self):
         return set(glob.glob(f'{self.directory}/screenshots/*.png'))
@@ -228,14 +183,13 @@ class Game:
 
 def main():
     graphics, work = sys.argv[1], os.path.abspath(sys.argv[2])
-    game = Game(work, graphics)
+    game = SDLGame(work, graphics)
     try:
         game.play(graphics)
         print('All good')
     except AssertionError as error:
-        print(f'FAILED: {error}\n--- end of the log')
-        with open(game.log_path, errors='replace') as log:
-            print(''.join(log.readlines()[-120:]))
+        print(f'FAILED: {error}')
+        game.print_log()
         sys.exit(1)
     finally:
         game.process.kill()

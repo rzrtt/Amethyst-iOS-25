@@ -4,6 +4,9 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import re
+import shutil
+import subprocess
 import time
 import urllib.request
 
@@ -75,3 +78,66 @@ def add_fabric(directory, loader):
         path = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.jar"
         libraries.append(fetch(library['url'] + path, f'{directory}/libraries/{path}', library.get('sha1')))
     return profile, libraries
+
+
+def arguments(directory, version, game_directory):
+    return ['--username', 'Tester', '--version', VERSION, '--gameDir', game_directory, '--assetsDir', f'{directory}/assets',
+            '--assetIndex', version['assetIndex']['id'], '--uuid', '0' * 32, '--accessToken', '0', '--versionType', 'release']
+
+
+class Game:
+    """The game in a directory of its own. What takes the place of the launcher there reads the input from a pipe, one
+    command per line."""
+
+    def __init__(self, directory, options=()):
+        self.directory = directory
+        shutil.rmtree(directory, ignore_errors=True)
+        os.makedirs(directory)
+        with open(f'{directory}/options.txt', 'w') as file:
+            file.write('\n'.join(['onboardAccessibility:false', 'guiScale:2', 'tutorialStep:none', 'pauseOnLostFocus:false',
+                                  'soundCategory_master:0.0', *options]))
+        for link in os.environ.get('MODS', '').split():
+            fetch(link, f"{directory}/mods/{link.rsplit('/', 1)[-1]}")
+        self.pipe_path = f'{directory}/pipe'
+        os.mkfifo(self.pipe_path)
+        self.log_path = f'{directory}/game.log'
+        self.position = 0
+
+    def start(self, command, environment=None):
+        with open(self.log_path, 'w') as log:
+            self.process = subprocess.Popen(command, cwd=self.directory, stdout=log, stderr=subprocess.STDOUT,
+                                            env={**os.environ, **(environment or {})})
+        # For reading as well, otherwise this waits forever if the game does not even start
+        self.pipe = os.fdopen(os.open(self.pipe_path, os.O_RDWR), 'w', buffering=1)
+
+    def send(self, *commands):
+        for command in commands:
+            self.pipe.write(command + '\n')
+            time.sleep(0.15)
+
+    def press(self, *keys):
+        self.send(*[f'key {key} 1' for key in keys], *[f'key {key} 0' for key in reversed(keys)])
+
+    def click(self, x, y):
+        self.send(f'motion {x} {y}', 'button 1 1', 'button 1 0')
+
+    def wait(self, pattern, timeout):
+        """Looks for a new line in the log"""
+        end = time.time() + timeout
+        while time.time() < end:
+            with open(self.log_path, errors='replace') as log:
+                log.seek(self.position)
+                text = log.read()
+            match = re.search(pattern, text)
+            if match:
+                self.position += len(text[:match.end()].encode(errors='replace'))
+                print(f'ok    {match.group(0).strip()}', flush=True)
+                return match
+            if self.process.poll() is not None:
+                raise AssertionError(f'the game ended with {self.process.returncode} while waiting for "{pattern}"')
+            time.sleep(0.5)
+        raise AssertionError(f'"{pattern}" did not show up within {timeout} s')
+
+    def print_log(self, lines=120):
+        with open(self.log_path, errors='replace') as log:
+            print('--- end of the log\n' + ''.join(log.readlines()[-lines:]))
