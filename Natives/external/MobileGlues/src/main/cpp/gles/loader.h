@@ -156,6 +156,7 @@ extern "C"
         int GL_EXT_texture_rg;
         int GL_EXT_texture_query_lod;
         int GL_EXT_draw_elements_base_vertex;
+        int GL_ANGLE_provoking_vertex;
     };
 
     extern struct gles_caps_t g_gles_caps;

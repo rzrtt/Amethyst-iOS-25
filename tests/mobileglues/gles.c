@@ -84,6 +84,34 @@ EXPORT EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface
     return result;
 }
 
+// Metal takes a flat value from the first corner of a triangle. If OpenGL wants the last one, the ANGLE on an iPad copies the
+// indices of every draw and runs out of memory with shader packs, so MobileGlues has to ask for the first one as well
+#define GL_FIRST_VERTEX_CONVENTION_ANGLE 0x8E4D
+#define GL_PROVOKING_VERTEX_ANGLE 0x8E4F
+
+static bool flatShaders[4096], flatPrograms[4096];
+
+EXPORT void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *source, const GLint *length) {
+    for (int i = 0; i < count && shader < 4096; i++) flatShaders[shader] |= strstr(source[i], "flat out ") != NULL;
+    GL(glShaderSource)(shader, count, source, length);
+}
+
+EXPORT void glAttachShader(GLuint program, GLuint shader) {
+    if (program < 4096 && shader < 4096) flatPrograms[program] |= flatShaders[shader];
+    GL(glAttachShader)(program, shader);
+}
+
+EXPORT void glUseProgram(GLuint program) {
+    static __typeof__(&glUseProgram) real;
+    if (!real) real = GL(glUseProgram);
+    real(program);
+    GLint corner = GL_FIRST_VERTEX_CONVENTION_ANGLE;
+    if (program < 4096 && flatPrograms[program]) GL(glGetIntegerv)(GL_PROVOKING_VERTEX_ANGLE, &corner);
+    if (corner != GL_FIRST_VERTEX_CONVENTION_ANGLE) {
+        report(0, GL_DEBUG_TYPE_ERROR_KHR, 0, 0, 0, "flat values from the last corner", NULL);
+    }
+}
+
 static const char *extensions[1024];
 
 static int countExtensions(void) {
