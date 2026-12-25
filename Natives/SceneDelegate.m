@@ -1,5 +1,6 @@
 #import "SceneDelegate.h"
 #import "ios_uikit_bridge.h"
+#import "sdl_bridge.h"
 #import "utils.h"
 #import "LauncherPreferences.h"
 #import "debug/DebugServer.h"
@@ -59,6 +60,7 @@ extern UIWindow *mainWindow;
 - (void)sceneWillEnterForeground:(UIScene *)scene {
     // Called as the scene transitions from the background to the foreground.
     // Use this method to undo the changes made on entering the background.
+    SDLBridge_setActive(YES);
 }
 
 
@@ -67,6 +69,7 @@ extern UIWindow *mainWindow;
     // Use this method to save data, release shared resources, and store enough scene-specific state information
     // to restore the scene back to its current state.
     CallbackBridge_pauseGameIfNeed();
+    SDLBridge_setActive(NO);
 }
 
 @end

@@ -84,7 +84,12 @@ public class PojavLauncher {
             }
         }
 
-        System.setProperty("org.lwjgl.vulkan.libname", "libMoltenVK.dylib");
+        if (Boolean.getBoolean("amethyst.sdl")) {
+            // Minecraft 26.3 and later. The GLFW class of the launcher used to load its native part.
+            UIKit.load();
+        } else {
+            System.setProperty("org.lwjgl.vulkan.libname", "libMoltenVK.dylib");
+        }
 
         MinecraftAccount account = MinecraftAccount.load(args[0]);
         JMinecraftVersionList.Version version = Tools.getVersionInfo(args[1]);
@@ -98,7 +103,10 @@ public class PojavLauncher {
             } else {
                 configPath = Tools.DIR_GAME_NEW + "/" + version.logging.client.file.id;
             }
-            System.setProperty("log4j.configurationFile", configPath);
+            // Without the file, Log4j only prints errors. The game has a configuration of its own.
+            if (new File(configPath).exists()) {
+                System.setProperty("log4j.configurationFile", configPath);
+            }
         }
 
         Tools.launchMinecraft(account, version);

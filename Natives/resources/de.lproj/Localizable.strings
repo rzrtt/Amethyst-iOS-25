@@ -177,7 +177,8 @@ der Minecraft-Version zu wählen. Verringerte Auflösung reduziert die Arbeitsla
 "preference.title.renderer.debug.angle" = "ANGLE (1.17+) - gibt OpenGL 3.2 (Kernprofil, begrenzt) aus";
 "preference.title.renderer.debug.zink" = "Zink (Mesa 25) - exports OpenGL 4.1 via MoltenVK";
 
-"preference.detail.renderer" = "Ändern Sie die OpenGL-Rendering-Engine";
+"preference.title.renderer.debug.vulkan" = "MoltenVK - Vulkan über Metal (26.2+)";
+"preference.detail.renderer" = "Ändern Sie die OpenGL-Rendering-Engine. Ab Minecraft 26.3 nutzen „Auto“ und „MoltenVK“ Vulkan, alle anderen OpenGL.";
 
 "preference.title.resolution" = "Auflösung (%)";
 "preference.detail.resolution" = "Ermöglicht es dir die Spielauflösung zu verringern.";

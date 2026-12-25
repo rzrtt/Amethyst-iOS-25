@@ -232,7 +232,7 @@
 "preference.title.renderer.debug.angle" = "ANGLE (1.17+) - exports OpenGL 3.2 (Core Profile, limited)";
 "preference.title.renderer.debug.mg" = "MobileGlues (1.17+) - exports OpenGL 4.0, EXPERIMENTAL";
 "preference.title.renderer.debug.zink" = "Zink (Mesa 25) - exports OpenGL 4.1 via MoltenVK";
-"preference.title.renderer.debug.vulkan" = "MoltenVK - native Vulkan via Metal (1.21.6+ snapshots only)";
+"preference.title.renderer.debug.vulkan" = "MoltenVK - native Vulkan via Metal (26.2+)";
 "preference.title.renderer.debug.ltw" = "LTW (1.17+) - OpenGL 3.3 via OpenGL ES/Metal, EXPERIMENTAL";
 
 "Device Info" = "Device Info";
@@ -260,7 +260,7 @@
 "preference.title.debug_server_localhost_only" = "Bind to localhost only";
 "preference.detail.debug_server_localhost_only" = "When ON, the debug server only accepts loopback connections (no LAN access). Turn OFF to connect from a desktop on the same WiFi.";
 
-"preference.detail.renderer" = "Change the OpenGL render engine to use.";
+"preference.detail.renderer" = "Change the OpenGL render engine to use. Minecraft 26.3 and later use Vulkan with Auto and MoltenVK, and OpenGL with everything else.";
 
 "preference.title.resolution" = "Resolution (%)";
 "preference.detail.resolution" = "Allows you to decrease the game resolution.";

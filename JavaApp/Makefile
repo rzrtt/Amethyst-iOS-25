@@ -6,7 +6,7 @@ SOURCES := $(shell find $(SOURCEDIR) -type f -name '*.java')
 CLASSES := $(SOURCES:$(SOURCEDIR)/%.java=$(OUTPUTDIR)/%.class)
 
 TARGETS := $(shell find $(SOURCEDIR) -mindepth 1 -maxdepth 1 -type d)
-TARGETS := $(TARGETS:$(SOURCEDIR)/%=$(OUTPUTDIR)/%.jar)
+TARGETS := $(TARGETS:$(SOURCEDIR)/%=$(OUTPUTDIR)/%.jar) $(OUTPUTDIR)/audio.jar
 
 # Add all jars to classpath and allow compiling with private API
 JCFLAGS := -cp "$(subst $() $(),:,$(wildcard $(SOURCEDIR)/*/):$(wildcard libs/*/*.jar))" -XDignore.symbol.file
@@ -51,6 +51,15 @@ $(OUTPUTDIR)/lwjgl.jar: $(CLASSES) check_empty_classes
 	@mkdir -p $(OUTPUTDIR)/lwjgl_lib/META-INF/services
 	@cp $(SOURCEDIR)/launcher/META-INF/services/javax.sound.sampled.spi.MixerProvider $(OUTPUTDIR)/lwjgl_lib/META-INF/services/
 	@$(BOOTJDK)/jar -cf $@ -C $(OUTPUTDIR)/lwjgl_lib .
+
+# Microphone for mods. lwjgl.jar contains it as well, but Minecraft 26.3 and later runs without that one.
+$(OUTPUTDIR)/audio.jar: $(CLASSES) check_empty_classes
+	@set -e
+	@echo "Creating $@"
+	@mkdir -p $(OUTPUTDIR)/audio/com/apple/ios/audio $(OUTPUTDIR)/audio/META-INF/services
+	@cp $(OUTPUTDIR)/launcher/com/apple/ios/audio/*.class $(OUTPUTDIR)/audio/com/apple/ios/audio/
+	@cp $(SOURCEDIR)/launcher/META-INF/services/javax.sound.sampled.spi.MixerProvider $(OUTPUTDIR)/audio/META-INF/services/
+	@$(BOOTJDK)/jar -cf $@ -C $(OUTPUTDIR)/audio .
 
 $(OUTPUTDIR)/patchjna_agent.jar: $(CLASSES)
 	@set -e

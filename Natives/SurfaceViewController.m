@@ -20,6 +20,7 @@
 #import "TrackedTextField.h"
 #import "UIKit+hook.h"
 #import "ios_uikit_bridge.h"
+#import "sdl_bridge.h"
 
 #include "glfw_keycodes.h"
 #include "utils.h"
@@ -66,6 +67,7 @@ static GameSurfaceView* pojavWindow;
 - (instancetype)initWithMetadata:(NSDictionary *)metadata {
     self = [super init];
     self.metadata = metadata;
+    isUsingSDL = SDLBridge_isNeededBy(metadata);
     return self;
 }
 
@@ -479,6 +481,13 @@ static GameSurfaceView* pojavWindow;
     }
     if ((windowHeight % 2) != 0) {
         --windowHeight;
+    }
+    if (isUsingSDL && self.surfaceView) {
+        // Has to match what MoltenVK calculates for the layer (half to even). It reports a swapchain that
+        // is off by one pixel as suboptimal, and the game then creates a new one for every frame.
+        CALayer *layer = self.surfaceView.layer;
+        windowWidth = rint(layer.bounds.size.width * layer.contentsScale);
+        windowHeight = rint(layer.bounds.size.height * layer.contentsScale);
     }
     CallbackBridge_nativeSendScreenSize(windowWidth, windowHeight);
 }

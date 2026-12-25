@@ -227,6 +227,7 @@ add_executable(AngelAuraAmethyst
   PLProfiles.m
   SceneDelegate.m
   SceneExternalDelegate.m
+  sdl_bridge.m
   SurfaceViewController.m
   SurfaceViewController+ExternalDisplay.m
   SurfaceViewController+LogView.m

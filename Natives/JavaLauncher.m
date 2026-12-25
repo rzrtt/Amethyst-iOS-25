@@ -20,6 +20,7 @@
 #import "LauncherPreferences.h"
 #import "PLLogOutputView.h"
 #import "PLProfiles.h"
+#import "sdl_bridge.h"
 
 #define fm NSFileManager.defaultManager
 
@@ -375,7 +376,10 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     }
     margv[++margc] = "-Xms128M";
     margv[++margc] = [NSString stringWithFormat:@"-Xmx%dM", allocmem].UTF8String;
-    margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@/Frameworks", NSBundle.mainBundle.bundlePath].UTF8String;
+    NSString *frameworksPath = [NSString stringWithFormat:@"%@/Frameworks", NSBundle.mainBundle.bundlePath];
+    NSString *lwjgl34Path = [frameworksPath stringByAppendingPathComponent:@"lwjgl34"];
+    margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@%@",
+        isUsingSDL ? [lwjgl34Path stringByAppendingString:@":"] : @"", frameworksPath].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Duser.dir=%@", gameDir].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Duser.home=%s", getenv("POJAV_HOME")].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Duser.timezone=%@", NSTimeZone.localTimeZone.name].UTF8String;
@@ -384,6 +388,37 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     margv[++margc] = "-Dorg.lwjgl.system.allocator=system";
     //margv[++margc] = "-Dorg.lwjgl.util.NoChecks=true";
     margv[++margc] = "-Dlog4j2.formatMsgNoLookups=true";
+
+    if (isUsingSDL) {
+        // The game may choose Vulkan itself, unless the player wants a certain OpenGL renderer. If it
+        // cannot use Vulkan, it goes on with OpenGL, which MobileGlues provides then.
+        const char *renderer = getenv("AMETHYST_RENDERER");
+        BOOL allowVulkan = !strcmp(renderer, "auto") || !strcmp(renderer, RENDERER_NAME_VULKAN);
+        if (allowVulkan) {
+            setenv("AMETHYST_RENDERER", RENDERER_NAME_MOBILEGLUES, 1);
+            // Otherwise the game crashes when it comes back from the background
+            setenv("MVK_CONFIG_RESUME_LOST_DEVICE", "1", 1);
+        }
+        NSString *error = SDLBridge_connect(allowVulkan, gameDir);
+        if (error) {
+            UIKit_returnToSplitView();
+            showDialog(localize(@"Error", nil), error);
+            return 1;
+        }
+        // There is no GLFW class that JNI_OnLoad could use
+        setenv("POJAV_SKIP_JNI_GLFW", "1", 1);
+
+        margv[++margc] = "-Damethyst.sdl=true";
+        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.vulkan.libname=%@/libMoltenVK.dylib", lwjgl34Path].UTF8String;
+        // JNA would unpack its library to a place where iOS does not let it load anything
+        margv[++margc] = [NSString stringWithFormat:@"-Djna.boot.library.path=%@", lwjgl34Path].UTF8String;
+        margv[++margc] = "-Djna.nounpack=true";
+        // From the version files of 26.3 and later
+        margv[++margc] = "-XX:StackShadowPages=32";
+        margv[++margc] = "--enable-native-access=ALL-UNNAMED";
+        margv[++margc] = "--sun-misc-unsafe-memory-access=allow";
+        margv[++margc] = "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED";
+    }
 
     // Preset OpenGL libname
     const char *glLibName = getenv("AMETHYST_RENDERER");
@@ -442,7 +477,11 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     // suffixes ".dylib". Pass just the base name "spirv-cross-c-shared.0"
     // so the result is libspirv-cross-c-shared.0.dylib (not
     // liblibspirv-cross-c-shared.0.dylib.dylib).
-    margv[++margc] = "-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared.0";
+    //
+    // LWJGL 3.4 brings a library of its own that has another install name.
+    if (!isUsingSDL) {
+        margv[++margc] = "-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared.0";
+    }
 
     NSString *librariesPath = [NSString stringWithFormat:@"%@/libs", NSBundle.mainBundle.bundlePath];
     margv[++margc] = [NSString stringWithFormat:@"-javaagent:%@/patchjna_agent.jar=", librariesPath].UTF8String;
@@ -539,12 +578,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     }
     margv[++margc] = cacio_classpath.UTF8String;
 
-    if (!getEntitlementValue(@"com.apple.developer.kernel.extended-virtual-addressing")) {
-        // In jailed environment, where extended virtual addressing entitlement isn't
-        // present (for free dev account), allocating compressed space fails.
-        // FIXME: does extended VA allow allocating compressed class space?
-        margv[++margc] = "-XX:-UseCompressedClassPointers";
-    }
+    // Reserving the compressed class space fails without the extended virtual addressing entitlement. With
+    // it, Java 25 still cannot place it (CompressedClassSpaceBaseAddress), so never use it.
+    margv[++margc] = "-XX:-UseCompressedClassPointers";
 
     if ([launchTarget isKindOfClass:NSDictionary.class]) {
         for (NSString *arg in launchTarget[@"arguments"][@"jvm_processed"]) {
@@ -555,7 +591,8 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     init_loadCustomJvmFlags(&margc, (const char **)margv);
     NSLog(@"[Init] Found JLI lib");
 
-    NSString *classpath = [NSString stringWithFormat:@"%@/*", librariesPath];
+    NSString *classpath = [NSString stringWithFormat:@"%@/*:%@/%@/*", librariesPath,
+        NSBundle.mainBundle.bundlePath, isUsingSDL ? @"libs_lwjgl34" : @"libs_lwjgl33"];
     if (launchJar) {
         classpath = [classpath stringByAppendingFormat:@":%@", launchTarget];
     }
