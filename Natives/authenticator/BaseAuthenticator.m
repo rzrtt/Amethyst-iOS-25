@@ -69,10 +69,14 @@ static BaseAuthenticator *current = nil;
     return self;
 }
 
+// A new account only becomes the current one in saveChanges, when it has a name. The launcher shows the name
+// of the current one whenever iOS lays out the window, such as when the sheet for a passkey closes in the
+// middle of the sign-in, and crashed without one.
 - (id)initWithInput:(NSString *)string {
-    NSMutableDictionary *data = [[NSMutableDictionary alloc] init];
-    data[@"input"] = string;
-    return [self initWithData:data];
+    self = [self init];
+    self.authData = [[NSMutableDictionary alloc] init];
+    self.authData[@"input"] = string;
+    return self;
 }
 
 - (void)loginWithCallback:(Callback)callback {
@@ -99,8 +103,10 @@ static BaseAuthenticator *current = nil;
 
     if (error != nil) {
         showDialog(@"Error while saving file", error.localizedDescription);
+        return NO;
     }
-    return error == nil;
+    current = self;
+    return YES;
 }
 
 @end

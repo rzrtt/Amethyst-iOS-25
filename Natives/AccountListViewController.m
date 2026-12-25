@@ -294,6 +294,9 @@
         return;
     }
 
+    // Back to the selected account, in case another one from the list has failed
+    BaseAuthenticator.current = nil;
+
     NSString *message = [BaseAuthenticator localizedMessageForStatus:status];
     NSLog(@"[MSA] Sign-in failed: %@", message);
     cell.detailTextLabel.text = message;
