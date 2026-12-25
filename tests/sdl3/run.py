@@ -80,6 +80,7 @@ class Game:
             f'-agentpath:{work}/native/libhost.so={work}/native/libSDL3.so,{pipe},{graphics}',
             f'-javaagent:{work}/agent.jar=', '-Damethyst.sdl=true', f'-Djava.library.path={work}/native',
             f'-Djna.boot.library.path={work}/native', '-Djna.nounpack=true', '-Dorg.lwjgl.system.allocator=system',
+            '-Drenderpearl.vulkan.allowcpudevice=true',  # only here, lavapipe is one
             '-cp', ':'.join(classpath), version['mainClass'],
             '--username', 'Tester', '--version', VERSION, '--gameDir', self.directory, '--assetsDir', f'{work}/assets',
             '--assetIndex', version['assetIndex']['id'], '--uuid', '0' * 32, '--accessToken', '0', '--versionType', 'release']
@@ -138,9 +139,13 @@ class Game:
         raise AssertionError(f'no screenshot {name}')
 
     def play(self, graphics):
-        self.wait(r'Created window using SDL video driver: amethyst', 120)
-        self.wait(r'\[host\] Vulkan surface' if graphics == 'vulkan' else r'\[host\] OpenGL ready', 60)
-        self.screenshot('1-title', (1280, 720), 240)
+        for pattern in (r'\[host\] Vulkan surface' if graphics == 'vulkan' else r'\[host\] OpenGL ready',
+                        r'Using graphics backend ' + graphics, r'Created window using SDL video driver: amethyst'):
+            self.position = 0  # in any order
+            self.wait('(?i)' + pattern, 120)
+        self.wait(r'Created: \d+x\d+x\d+ minecraft:textures/atlas/blocks', 240)
+        time.sleep(8)
+        self.screenshot('1-title', (1280, 720))
 
         # Without worlds, Singleplayer leads straight to the screen that creates one
         self.click(640, 296)

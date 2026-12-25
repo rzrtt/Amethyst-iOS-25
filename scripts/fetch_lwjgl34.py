@@ -74,11 +74,12 @@ def download(url, sha256):
 
 def copy_jar(data, path):
     """Leaves out the classes for Java 25 and later. They call native code through java.lang.foreign, for
-    which the JVM would have to generate code. The ones below use JNI like all versions before."""
+    which the JVM would have to generate code. The ones below use JNI like all versions before. Also leaves
+    out the checksums of the libraries, which are different after signing."""
     with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as target:
         for entry in source.infolist():
             version = re.match(r'META-INF/versions/(\d+)/', entry.filename)
-            if not entry.is_dir() and not (version and int(version.group(1)) >= 25):
+            if not (entry.is_dir() or entry.filename.endswith('.sha1') or version and int(version.group(1)) >= 25):
                 target.writestr(entry, source.read(entry))
 
 

@@ -3,43 +3,35 @@ SOURCEDIR := src
 OUTPUTDIR := build
 
 SOURCES := $(shell find $(SOURCEDIR) -type f -name '*.java')
-CLASSES := $(SOURCES:$(SOURCEDIR)/%.java=$(OUTPUTDIR)/%.class)
+MODULES := $(notdir $(shell find $(SOURCEDIR) -mindepth 1 -maxdepth 1 -type d))
+CLASSES := $(OUTPUTDIR)/.compiled
 
-TARGETS := $(shell find $(SOURCEDIR) -mindepth 1 -maxdepth 1 -type d)
-TARGETS := $(TARGETS:$(SOURCEDIR)/%=$(OUTPUTDIR)/%.jar) $(OUTPUTDIR)/audio.jar
+TARGETS := $(MODULES:%=$(OUTPUTDIR)/%.jar) $(OUTPUTDIR)/audio.jar
 
 # Add all jars to classpath and allow compiling with private API
 JCFLAGS := -cp "$(subst $() $(),:,$(wildcard $(SOURCEDIR)/*/):$(wildcard libs/*/*.jar))" -XDignore.symbol.file
 
 all: $(TARGETS)
 	
-# Sometimes the CI produces empty class file resulting in broken jar, so we check and abort here
-check_empty_classes:
-	@set -e
-	@echo "Checking for empty class files"
-	$(eval EMPTY_CLASSES := $(shell find $(OUTPUTDIR) -name '*.class' -size 0))
-	@if [ -n "$(EMPTY_CLASSES)" ]; then \
-		echo "Error: found empty class files in $@: $(EMPTY_CLASSES)"; \
-		exit 1; \
-	fi
-
-# Rules for building java class
-$(CLASSES): $(OUTPUTDIR)/%.class: $(SOURCEDIR)/%.java
-	@set -e
-	$(eval TARGET=$(word 2, $(subst /, ,$@)))
+# All files at once. With a compiler for each file, which compiles everything that the file needs as well,
+# several of them wrote the same class at the same time and sometimes left an empty one behind.
+$(CLASSES): $(SOURCES)
+	@echo "Compiling $(words $(SOURCES)) Java files"
 	@mkdir -p $(OUTPUTDIR)/classes
-	@mkdir -p $(dir $@)
-	@echo "Compiling $<"
-	@$(BOOTJDK)/javac $(JCFLAGS) -d $(OUTPUTDIR)/classes $<
-	@cp $(@:$(OUTPUTDIR)/$(TARGET)/%.class=$(OUTPUTDIR)/classes/%*.class) $(dir $@)/
+	@$(BOOTJDK)/javac $(JCFLAGS) -d $(OUTPUTDIR)/classes $(SOURCES)
+	@set -e; for class in $(SOURCES:$(SOURCEDIR)/%.java=%); do \
+		mkdir -p "$(OUTPUTDIR)/$${class%/*}"; \
+		cp $(OUTPUTDIR)/classes/$${class#*/}*.class "$(OUTPUTDIR)/$${class%/*}/"; \
+	done
+	@touch $@
 
-$(OUTPUTDIR)/launcher.jar: $(CLASSES) check_empty_classes
+$(OUTPUTDIR)/launcher.jar: $(CLASSES)
 	@set -e
 	@echo "Creating $@"
 	@cp -r $(SOURCEDIR)/launcher/META-INF $(basename $@)/ 2>/dev/null || true
 	@$(BOOTJDK)/jar -cf $@ -C $(basename $@) .
 
-$(OUTPUTDIR)/lwjgl.jar: $(CLASSES) check_empty_classes
+$(OUTPUTDIR)/lwjgl.jar: $(CLASSES)
 	@set -e
 	@echo "Creating $@"
 	@mkdir -p $(OUTPUTDIR)/lwjgl_lib
@@ -53,7 +45,7 @@ $(OUTPUTDIR)/lwjgl.jar: $(CLASSES) check_empty_classes
 	@$(BOOTJDK)/jar -cf $@ -C $(OUTPUTDIR)/lwjgl_lib .
 
 # Microphone for mods. lwjgl.jar contains it as well, but Minecraft 26.3 and later runs without that one.
-$(OUTPUTDIR)/audio.jar: $(CLASSES) check_empty_classes
+$(OUTPUTDIR)/audio.jar: $(CLASSES)
 	@set -e
 	@echo "Creating $@"
 	@mkdir -p $(OUTPUTDIR)/audio/com/apple/ios/audio $(OUTPUTDIR)/audio/META-INF/services
