@@ -86,7 +86,6 @@ def check_crashes(device, pid, app, work):
         return match and match.group(1)
 
     # A mod opens the microphone although it is turned off in the launcher, then although there is none
-    run('xcrun', 'simctl', 'privacy', device, 'grant', 'microphone', BUNDLE_ID)
     bridge = 'Java_com_apple_ios_audio_NativeAudioCapture_init'
     output = debug(pid,
                    f'void *$library = (void *)dlopen("{app}/Frameworks/libaudio_capture.dylib", 2)',
@@ -173,6 +172,7 @@ def main():
 
 def play(device, simulator_app, documents, work):
     game = f'{documents}/instances/default'
+    run('xcrun', 'simctl', 'privacy', device, 'grant', 'microphone', BUNDLE_ID)  # would end the running app
     os.environ['SIMCTL_CHILD_JIT_FLAGS'] = '0'
     pid = int(run('xcrun', 'simctl', 'launch', device, BUNDLE_ID).rsplit(':', 1)[1])
     time.sleep(20)
