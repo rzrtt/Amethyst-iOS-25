@@ -89,8 +89,12 @@ EXPORT bool AmethystSDL_SetActive(bool active, int timeout)
     SDL_LockMutex(queue.lock);
     queue.inBackground = !active;
     SDL_BroadcastCondition(queue.activeChanged);
-    while (!active && !queue.paused && SDL_GetTicks() < end) {
-        SDL_WaitConditionTimeout(queue.activeChanged, queue.lock, (Sint32)(end - SDL_GetTicks()));
+    while (!active && !queue.paused) {
+        const Uint64 now = SDL_GetTicks();
+        if (now >= end) {
+            break;
+        }
+        SDL_WaitConditionTimeout(queue.activeChanged, queue.lock, (Sint32)(end - now));
     }
     done = active || queue.paused;
     SDL_UnlockMutex(queue.lock);
