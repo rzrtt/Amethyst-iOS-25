@@ -49,12 +49,13 @@
        if(SDL_OPENGL)
 --- a/src/dynapi/SDL_dynapi.sym
 +++ b/src/dynapi/SDL_dynapi.sym
-@@ -1272,5 +1272,8 @@
+@@ -1272,5 +1272,9 @@
      SDL_LoadSurface;
      SDL_SetWindowFillDocument;
      # extra symbols go here (don't modify this line)
 +    AmethystSDL_SetHost;
 +    AmethystSDL_PushEvent;
++    AmethystSDL_PrepareToLeave;
 +    AmethystSDL_SetActive;
    local: *;
  };
