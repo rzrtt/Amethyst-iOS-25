@@ -8,7 +8,7 @@ Java libraries, agent and JVM options that the app uses. host.c takes the place 
 Needs Java 25 in PATH, a C compiler, Mesa with llvmpipe and lavapipe, and the EGL and Vulkan headers. OpenGL comes
 from Mesa, or from MobileGlues as in tests/mobileglues. Logs and screenshots end up in WORK_DIR/<graphics>. The
 game runs offline with a made-up player name. If FABRIC_LOADER contains a version, the game starts with that mod
-loader and the MODS, which are links.
+loader and the MODS, which are links. SHADERPACK is another link, for Iris.
 """
 
 import glob
@@ -73,6 +73,8 @@ class SDLGame(Game):
     def __init__(self, work, graphics, angle=None, mobileglues=None):
         classpath, version = prepare(work)
         super().__init__(f'{work}/{graphics}', ['renderDistance:2', 'simulationDistance:5', 'maxFps:30'])
+        if os.environ.get('SHADERPACK'):
+            self.add_shaderpack(os.environ['SHADERPACK'])
         environment = {}
         if mobileglues:
             gles.prepare(f'{work}/native', os.path.abspath(angle))
@@ -93,7 +95,13 @@ class SDLGame(Game):
         self.send(*[f'text {character}' for character in text])
 
     def screenshots(self):
-        return set(glob.glob(f'{self.directory}/screenshots/*.png'))
+        """Except for those that the game is still writing"""
+        finished = set()
+        for path in glob.glob(f'{self.directory}/screenshots/*.png'):
+            with open(path, 'rb') as file:
+                if file.read().endswith(b'IEND\xaeB`\x82'):
+                    finished.add(path)
+        return finished
 
     def screenshot(self, name, size, timeout=30):
         before = self.screenshots()
@@ -193,8 +201,8 @@ class SDLGame(Game):
         self.wait(r'<Tester> caab', 20)
 
     def look_from_above(self, size):
-        """There are blocks in most of the picture. Without them it takes about 20 KB"""
-        for command in ('/gamemode spectator', '/execute positioned over motion_blocking run tp @s ~ ~20 ~ 0 25'):
+        """There are blocks in most of the picture, which takes hardly any space without them"""
+        for command in ('/gamemode spectator', '/execute positioned over motion_blocking_no_leaves run tp @s ~ ~10 ~ 0 45'):
             self.press(KEY_T)
             self.wait(r'\[host\] relative mouse 0', 20)
             time.sleep(1)
@@ -203,8 +211,8 @@ class SDLGame(Game):
             self.wait(r'\[host\] relative mouse 1', 30)
         self.wait(r'Teleported Tester to .*', 20)
         self.press(KEY_F1)
-        time.sleep(10)
-        assert self.screenshot('7-from-above', size, 60) > 60000, 'there are no blocks'
+        time.sleep(30 if os.environ.get('SHADERPACK') else 10)
+        assert self.screenshot('7-from-above', size, 60) > 100000, 'there are no blocks'
         errors = gles.errors(self.log_path)
         assert not errors, '\n'.join(errors)
 

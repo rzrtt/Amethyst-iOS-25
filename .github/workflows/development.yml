@@ -140,6 +140,19 @@ jobs:
           # Its vertices are in a buffer texture, OpenGL ES 3.0 has none
           - name: sdl
             sdl: true
+          - name: sdl-sodium
+            sdl: true
+            fabric: 0.20.1
+            mods: >-
+              https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar
+              https://cdn.modrinth.com/data/YL57xq9U/versions/nBF8yX1c/iris-fabric-1.12.5%2Bmc26.4.1.jar
+          - name: sdl-shaders
+            sdl: true
+            fabric: 0.20.1
+            mods: >-
+              https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar
+              https://cdn.modrinth.com/data/YL57xq9U/versions/nBF8yX1c/iris-fabric-1.12.5%2Bmc26.4.1.jar
+            shaderpack: https://cdn.modrinth.com/data/ZvMtQlho/versions/kC2Y8q1P/Bliss_v2.1.2_%28Chocapic13_Shaders_edit%29.zip
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -180,6 +193,10 @@ jobs:
       - name: Play with SDL
         if: matrix.sdl
         run: python3 tests/sdl3/run.py mobileglues build/sdl build/angle build/mobileglues/libmobileglues.so
+        env:
+          FABRIC_LOADER: ${{ matrix.fabric }}
+          MODS: ${{ matrix.mods }}
+          SHADERPACK: ${{ matrix.shaderpack }}
 
       - name: Play
         if: '!matrix.sdl'

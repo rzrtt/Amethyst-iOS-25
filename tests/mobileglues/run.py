@@ -18,14 +18,13 @@ import shutil
 import struct
 import sys
 import time
-import urllib.parse
 import zipfile
 import zlib
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import gles  # noqa: E402
-from minecraft import Game, add_fabric, arguments, download, fetch  # noqa: E402
+from minecraft import Game, add_fabric, arguments, download  # noqa: E402
 
 # GLFW
 KEY_T, KEY_ENTER, KEY_F1 = 84, 257, 290
@@ -76,11 +75,7 @@ class Round(Game):
         command += ['-cp', ':'.join(classpath), version['mainClass'], *arguments(work, version, self.directory),
                     '--width', str(WIDTH), '--height', str(HEIGHT)]
         if shaderpack:
-            name = urllib.parse.unquote(shaderpack.rsplit('/', 1)[-1])
-            fetch(shaderpack, f'{self.directory}/shaderpacks/{name}')
-            os.makedirs(f'{self.directory}/config', exist_ok=True)
-            with open(f'{self.directory}/config/iris.properties', 'w') as file:
-                file.write(f'enableShaders=true\nshaderPack={name}\n')
+            self.add_shaderpack(shaderpack)
         if world:
             shutil.copytree(world, f'{self.directory}/saves/{WORLD}')
             command += ['--quickPlaySingleplayer', WORLD]

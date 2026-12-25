@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.parse
 import urllib.request
 
 VERSION = os.environ.get('MINECRAFT_VERSION') or '26.4.1'
@@ -102,6 +103,14 @@ class Game:
         os.mkfifo(self.pipe_path)
         self.log_path = f'{directory}/game.log'
         self.position = 0
+
+    def add_shaderpack(self, link):
+        """For Iris"""
+        name = urllib.parse.unquote(link.rsplit('/', 1)[-1])
+        fetch(link, f'{self.directory}/shaderpacks/{name}')
+        os.makedirs(f'{self.directory}/config', exist_ok=True)
+        with open(f'{self.directory}/config/iris.properties', 'w') as file:
+            file.write(f'enableShaders=true\nshaderPack={name}\n')
 
     def start(self, command, environment=None):
         with open(self.log_path, 'w') as log:
