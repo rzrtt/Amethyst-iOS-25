@@ -6,9 +6,9 @@
 MINECRAFT_VERSION selects another version than the newest. With ONLY_LAUNCHER it ends before the game.
 
 The app is built for devices. Changing the platform in the header of all its libraries is enough to run it in
-the simulator as well, only MoltenVK has another version for it. This ends where the game chooses the graphics or draws
-for the first time: the GPU of the simulator lacks what the game needs from Vulkan, and its OpenGL ES is too old. A
-microphone is not available there either, so this only tests what happens without one.
+the simulator as well, only MoltenVK has another version for it. Its GPU lacks functions that the game needs: gpu.c gets
+Minecraft 26.3 and later to the title screen anyway, everything before ends with the first draw. OpenGL ES is too old
+there, and there is no microphone, so this only tests what happens without one.
 """
 
 import concurrent.futures
@@ -56,6 +56,11 @@ def is_macho(path):
         return file.read(4) in (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe')
 
 
+def compile_library(source, path, *options):
+    run('xcrun', '--sdk', 'iphonesimulator', 'clang', '-arch', 'arm64', '-mios-simulator-version-min=14.0', '-dynamiclib',
+        *options, '-o', path, os.path.join(os.path.dirname(os.path.abspath(__file__)), source))
+
+
 def convert(app, target):
     """Turns the app for devices into one for the simulator, with Java 25 only"""
     shutil.rmtree(target, ignore_errors=True)
@@ -69,7 +74,17 @@ def convert(app, target):
             name = 'MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK'
             with open(path, 'wb') as file:
                 file.write(tar.extractfile(name).read())
+            for member in tar.getmembers():
+                if library.startswith('lwjgl34/') and member.isfile() and member.name.startswith('MoltenVK/MoltenVK/include/'):
+                    header = f'{target}.headers/{member.name}'
+                    os.makedirs(os.path.dirname(header), exist_ok=True)
+                    with open(header, 'wb') as file:
+                        file.write(tar.extractfile(member).read())
         run('lipo', path, '-thin', 'arm64', '-output', path)
+        if library.startswith('lwjgl34/'):
+            os.rename(path, path.replace('.dylib', '-real.dylib'))
+            compile_library('gpu.c', path, '-O2', '-I', f'{target}.headers/MoltenVK/MoltenVK/include',
+                            '-install_name', '@rpath/lwjgl34/libMoltenVK.dylib')
     libraries = [os.path.join(directory, file) for directory, _, files in os.walk(target) for file in files]
     libraries = [path for path in libraries if not os.path.islink(path) and is_macho(path)]
 
@@ -240,8 +255,7 @@ def check_background(device, log, work):
             time.sleep(0.5)
 
     library = f'{work}/game.dylib'
-    run('xcrun', '--sdk', 'iphonesimulator', 'clang', '-arch', 'arm64', '-mios-simulator-version-min=14.0', '-dynamiclib',
-        '-o', library, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'game.c'))
+    compile_library('game.c', library)
     pid = launch(device, log)
     debug(pid, f'(void *)dlopen("{library}", 2)')
     wait('[game] key 87 1', '[game] mouse button 0 1')
@@ -260,10 +274,28 @@ def check_background(device, log, work):
     print('ok    the game pauses in the background and goes on afterwards', flush=True)
 
 
+def check_return(device, pid, work):
+    """The title screen has to move on after another app was on the screen"""
+    run('xcrun', 'simctl', 'launch', device, 'com.apple.Preferences')
+    time.sleep(8)
+    run('xcrun', 'simctl', 'launch', device, BUNDLE_ID)
+    time.sleep(5)
+    pictures = []
+    for name in ('5-back', '6-later'):
+        screenshot(device, f'{work}/{name}.png')
+        with open(f'{work}/{name}.png', 'rb') as file:
+            pictures.append(file.read())
+        time.sleep(3)
+    assert is_running(pid), 'the game has ended in the background'
+    assert pictures[0] != pictures[1], 'the game stands still after coming back'
+    print('ok    the game goes on after another app was on the screen', flush=True)
+
+
 def play(device, simulator_app, documents, work):
     game = f'{documents}/instances/default'
     log = f'{documents}/latestlog.txt'
     os.environ['SIMCTL_CHILD_JIT_FLAGS'] = '0'
+    os.environ['SIMCTL_CHILD_ALSOFT_DRIVERS'] = 'null'  # the Macs of build services have no audio, iOS ends the app then
     check_crashes(device, simulator_app, log, work)
     check_background(device, log, work)
     if ONLY_LAUNCHER:
@@ -279,7 +311,8 @@ def play(device, simulator_app, documents, work):
         uses_sdl = 'lwjgl-sdl' in file.read()
     milestones = ['Calling JLI_Launch', f'Launching Minecraft {re.escape(VERSION)}', 'Setting user: ']
     if uses_sdl:
-        milestones += ['SDL revision: ', r'Device \[.*simulator GPU\] does not support|Created window using SDL video driver: amethyst']
+        milestones += ['SDL revision: ', r'\[gpu\] Created the device: 0', 'Created window using SDL video driver: amethyst',
+                       r'Created: \S+ minecraft:textures/atlas/blocks']
     else:
         milestones += [r'Backend library: LWJGL version 3\.3', 'Using graphics backend Vulkan',
                        r'does not support drawing with a non-zero base vertex|Created: \S+ minecraft:textures/atlas/blocks']
@@ -297,6 +330,8 @@ def play(device, simulator_app, documents, work):
             break
     time.sleep(10)
     screenshot(device, f'{work}/4-game.png')
+    if uses_sdl and reached == len(milestones):
+        check_return(device, pid, work)
 
     with open(log, errors='replace') as file:
         print('--- end of the log\n' + ''.join(file.readlines()[-150:]))
