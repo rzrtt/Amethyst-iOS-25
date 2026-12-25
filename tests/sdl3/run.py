@@ -85,7 +85,8 @@ class Game:
             '--assetIndex', version['assetIndex']['id'], '--uuid', '0' * 32, '--accessToken', '0', '--versionType', 'release']
         with open(self.log_path, 'w') as log:
             self.process = subprocess.Popen(command, cwd=self.directory, stdout=log, stderr=subprocess.STDOUT)
-        self.pipe = open(pipe, 'w', buffering=1)
+        # For reading as well, otherwise this waits forever if the game does not even start
+        self.pipe = os.fdopen(os.open(pipe, os.O_RDWR), 'w', buffering=1)
 
     def send(self, *commands):
         for command in commands:
