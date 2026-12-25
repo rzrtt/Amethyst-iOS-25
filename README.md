@@ -14,7 +14,10 @@ report problems with it to them.
 - **Voice chat mods no longer close the app** if they cannot use the microphone. The launcher tells what is
   missing: the setting in the launcher or the permission of iOS.
 - Hardware keyboards don't type every character twice in Minecraft 26.1 and 26.2 any more.
-- **Sodium draws blocks again** in Minecraft 26.2 with MobileGlues, and clouds are back as well.
+- **Sodium draws blocks again** in Minecraft 26.2 with MobileGlues, and clouds are back as well. New chunks no longer make
+  the game stutter.
+- **Shader packs for Iris work** with MobileGlues, tested with Bliss. iOS only has OpenGL ES 3.0, so packs with compute
+  shaders do not.
 - **Switching to another app no longer closes the game** if it uses Vulkan. It stands still until you come back.
 
 ## Installing
@@ -41,8 +44,8 @@ first two run on Linux for every pull request:
 
 - `tests/sdl3/run.py`: Minecraft 26.4.1 with the SDL driver, with and without Fabric
 - `tests/mobileglues/run.py`: Minecraft 26.2 with MobileGlues, whose picture has to look like the one of a real
-  OpenGL, with and without Sodium and Iris
-- `tests/simulator/run.py`: the finished app in the iPad simulator
+  OpenGL, with and without Sodium, Iris and a shader pack
+- `tests/simulator/run.py`: the finished app in the iPad simulator, up to the title screen of Minecraft 26.4.1
 
 ## Third party components and their licenses
 - [Caciocavallo](https://github.com/PojavLauncherTeam/caciocavallo): [GNU GPLv2 License](https://github.com/PojavLauncherTeam/caciocavallo/blob/master/LICENSE).
