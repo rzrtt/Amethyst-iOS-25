@@ -148,6 +148,7 @@ jobs:
           sudo apt-get install -qy --no-install-recommends libdrm2 libegl-dev libegl-mesa0 libgl1-mesa-dri libgles-dev libglx0 libvulkan-dev libx11-6 libxcb1 libxext6
           curl --fail --location --silent --show-error --retry 3 --output electron.zip https://github.com/electron/electron/releases/download/v33.0.0/electron-v33.0.0-linux-x64.zip
           echo '497ff71b2cacfc0a001fcfd3d852fd758e20604622ddfa2932dc32074c48af66  electron.zip' | sha256sum --check
+          mkdir build
           unzip -q electron.zip '*.so*' vk_swiftshader_icd.json -d build/angle
 
       - name: Restore MobileGlues
