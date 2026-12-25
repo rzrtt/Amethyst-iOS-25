@@ -3,6 +3,8 @@
 
   usage: run.py AngelAuraAmethyst.app WORK_DIR
 
+MINECRAFT_VERSION selects another version than the newest.
+
 The app is built for devices. Changing the platform in the header of all its libraries is enough to run it in
 the simulator as well. Graphics are limited there, so this is about everything before that: whether iOS loads
 all libraries, whether Java starts and whether the game finds the launcher through SDL.
@@ -162,8 +164,11 @@ def main():
                 '(void)UIKit_launchMinecraftSurfaceVC((id)[(id)NSClassFromString(@"UIWindow") mainWindow], $metadata)')[-3000:])
 
     log = f'{documents}/latestlog.txt'
+    with open(f'{game}/versions/{VERSION}/{VERSION}.json') as file:
+        uses_sdl = 'lwjgl-sdl' in file.read()
     milestones = ['Calling JLI_Launch', f'Launching Minecraft {re.escape(VERSION)}', 'Setting user: ',
-                  'Created window using SDL video driver: amethyst', r'Created: \d+x\d+x\d+ minecraft:textures/atlas/blocks']
+                  'Created window using SDL video driver: amethyst' if uses_sdl else r'Backend library: LWJGL version 3\.3',
+                  r'Created: \d+x\d+x\d+ minecraft:textures/atlas/blocks']
     reached = 0
     end = time.time() + 420
     while time.time() < end and reached < len(milestones):

@@ -7,9 +7,10 @@ import os
 import time
 import urllib.request
 
-VERSION = '26.4.1'
+VERSION = os.environ.get('MINECRAFT_VERSION') or '26.4.1'
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
 ASSETS = 'https://resources.download.minecraft.net/'
+FABRIC = 'https://meta.fabricmc.net/v2/versions/loader/{}/{}/profile/json'
 
 
 def fetch(url, path, sha1=None):
@@ -62,3 +63,15 @@ def download(directory, system, wanted=lambda name: True):
     with concurrent.futures.ThreadPoolExecutor(32) as pool:
         list(pool.map(lambda item: fetch(*item), downloads))
     return version, libraries
+
+
+def add_fabric(directory, loader):
+    """Returns the profile file of the mod loader and the paths of its libraries"""
+    with open(fetch(FABRIC.format(VERSION, loader), f'{directory}/fabric-{loader}-{VERSION}.json')) as file:
+        profile = json.load(file)
+    libraries = []
+    for library in profile['libraries']:
+        group, artifact, version = library['name'].split(':')
+        path = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.jar"
+        libraries.append(fetch(library['url'] + path, f'{directory}/libraries/{path}', library.get('sha1')))
+    return profile, libraries

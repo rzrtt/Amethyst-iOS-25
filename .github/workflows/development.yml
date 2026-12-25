@@ -67,14 +67,18 @@ jobs:
           retention-days: 30
 
   game:
-    name: Minecraft with the SDL driver (${{ matrix.graphics }})
+    name: Minecraft with the SDL driver (${{ matrix.graphics }}${{ matrix.fabric && ', Fabric' }})
     if: github.event_name != 'workflow_dispatch' || inputs.game
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        graphics: [vulkan, opengl]
+        include:
+          - graphics: vulkan
+          - graphics: opengl
+          - graphics: vulkan
+            fabric: 0.20.1
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -95,12 +99,14 @@ jobs:
 
       - name: Play
         run: python3 tests/sdl3/run.py ${{ matrix.graphics }} build
+        env:
+          FABRIC_LOADER: ${{ matrix.fabric }}
 
       - name: Upload logs and screenshots
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: game-${{ matrix.graphics }}
+          name: game-${{ matrix.graphics }}${{ matrix.fabric && '-fabric' }}
           path: |
             build/${{ matrix.graphics }}/*.png
             build/${{ matrix.graphics }}/game.log

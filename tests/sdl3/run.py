@@ -5,7 +5,8 @@ Java libraries, agent and JVM options that the app uses. host.c takes the place 
   usage: run.py vulkan|opengl WORK_DIR
 
 Needs Java 25 in PATH, a C compiler, Mesa with llvmpipe and lavapipe, and the EGL and Vulkan headers. Logs and
-screenshots end up in WORK_DIR/<graphics>. The game runs offline with a made-up player name.
+screenshots end up in WORK_DIR/<graphics>. The game runs offline with a made-up player name. If FABRIC_LOADER
+contains a version, the game starts with that mod loader.
 """
 
 import glob
@@ -20,7 +21,7 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tests'))
-from minecraft import VERSION, download  # noqa: E402
+from minecraft import VERSION, add_fabric, download  # noqa: E402
 
 # SDL_scancode.h
 KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2, KEY_CONTROL = 26, 4, 6, 23, 25, 40, 41, 59, 224
@@ -35,6 +36,11 @@ def prepare(work):
         return not name.startswith('com.mojang:text2speech:')
 
     version, classpath = download(work, 'linux', wanted)
+    version['jvm'] = []
+    if os.environ.get('FABRIC_LOADER'):
+        profile, libraries = add_fabric(work, os.environ['FABRIC_LOADER'])
+        version['mainClass'], version['jvm'] = profile['mainClass'], profile['arguments']['jvm']
+        classpath += libraries
 
     # What the app contains
     subprocess.run([sys.executable, f'{ROOT}/scripts/fetch_lwjgl34.py', f'{work}/lwjgl34'], check=True, stdout=subprocess.DEVNULL)
@@ -81,7 +87,7 @@ class Game:
             f'-javaagent:{work}/agent.jar=', '-Damethyst.sdl=true', f'-Djava.library.path={work}/native',
             f'-Djna.boot.library.path={work}/native', '-Djna.nounpack=true', '-Dorg.lwjgl.system.allocator=system',
             '-Drenderpearl.vulkan.allowcpudevice=true',  # only here, lavapipe is one
-            '-cp', ':'.join(classpath), version['mainClass'],
+            *version['jvm'], '-cp', ':'.join(classpath), version['mainClass'],
             '--username', 'Tester', '--version', VERSION, '--gameDir', self.directory, '--assetsDir', f'{work}/assets',
             '--assetIndex', version['assetIndex']['id'], '--uuid', '0' * 32, '--accessToken', '0', '--versionType', 'release']
         with open(self.log_path, 'w') as log:
