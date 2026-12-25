@@ -198,7 +198,7 @@ der Minecraft-Version zu wählen. Verringerte Auflösung reduziert die Arbeitsla
 "preference.title.microphone_source-bottom" = "Mikrofon unten";
 "preference.title.microphone_source-back" = "Mikrofon hinten";
 "microphone.disabled.title" = "Mikrofon einschalten?";
-"microphone.disabled.message" = "Eine Mod möchte das Mikrofon benutzen, aber es ist im Launcher ausgeschaltet. Du kannst das auch später in den Grafik-Einstellungen ändern.";
+"microphone.disabled.message" = "Eine Mod möchte das Mikrofon benutzen, aber es ist im Launcher ausgeschaltet. Tritt deiner Welt nach dem Einschalten neu bei, damit die Mod es merkt. Du kannst das auch später in den Grafik-Einstellungen ändern.";
 "microphone.disabled.enable" = "Einschalten";
 "microphone.disabled.ignore" = "Nicht mehr fragen";
 "microphone.denied.title" = "Kein Zugriff auf das Mikrofon";
