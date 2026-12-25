@@ -16,6 +16,7 @@
 #include "../../Natives/sdl3/amethyst_sdl.h"
 
 static AmethystSDL_PushEvent_t pushEvent;
+static AmethystSDL_SetActive_t setActive;
 static int surfaceWidth = 1280, surfaceHeight = 720;
 static bool allowVulkan;
 static char *clipboard;
@@ -152,7 +153,8 @@ static void *readCommands(void *path) {
         } else if (sscanf(line, "resize %d %d", &surfaceWidth, &surfaceHeight) == 2) {
             event.type = AMETHYST_SDL_SURFACE_CHANGED;
         } else if (sscanf(line, "active %d", &down) == 1) {
-            event.type = AMETHYST_SDL_ACTIVE;
+            LOG("active %d %s", down, setActive(down, 1500) ? "done" : "failed");
+            continue;
         } else if (!strncmp(line, "text ", 5)) {
             event.type = AMETHYST_SDL_TEXT;
             strncpy(event.text, line + 5, sizeof(event.text) - 1);
@@ -180,6 +182,7 @@ __attribute__((visibility("default"))) int Agent_OnLoad(void *vm, char *options,
         return 1;
     }
     pushEvent = (AmethystSDL_PushEvent_t)dlsym(sdl, AMETHYST_SDL_PUSH_EVENT);
+    setActive = (AmethystSDL_SetActive_t)dlsym(sdl, AMETHYST_SDL_SET_ACTIVE);
 
     pthread_t thread;
     pthread_create(&thread, NULL, readCommands, pipe);

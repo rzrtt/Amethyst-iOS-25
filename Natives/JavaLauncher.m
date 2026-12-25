@@ -396,8 +396,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         BOOL allowVulkan = !strcmp(renderer, "auto") || !strcmp(renderer, RENDERER_NAME_VULKAN);
         if (allowVulkan) {
             setenv("AMETHYST_RENDERER", RENDERER_NAME_MOBILEGLUES, 1);
-            // Otherwise the game crashes when it comes back from the background
-            setenv("MVK_CONFIG_RESUME_LOST_DEVICE", "1", 1);
         }
         NSString *error = SDLBridge_connect(allowVulkan, gameDir);
         if (error) {

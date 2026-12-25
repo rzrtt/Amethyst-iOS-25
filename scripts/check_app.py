@@ -137,8 +137,11 @@ def main(app):
     if os.path.exists(os.path.join(app, 'libs/lwjgl.jar')):
         error('libs/lwjgl.jar would hide the version of LWJGL that the game needs')
 
-    # LWJGL looks up the functions of a class the first time the class is used
     sdl = read_macho(os.path.join(app, 'Frameworks/lwjgl34/libSDL3.dylib'))
+    for name in ('SetHost', 'PushEvent', 'SetActive'):
+        if f'_AmethystSDL_{name}' not in sdl['exports']:
+            error(f'libSDL3.dylib does not export AmethystSDL_{name}, which the launcher needs')
+    # LWJGL looks up the functions of a class the first time the class is used
     with zipfile.ZipFile(os.path.join(app, 'libs_lwjgl34/lwjgl-sdl.jar')) as jar:
         for entry in jar.namelist():
             if entry.endswith('$Functions.class'):

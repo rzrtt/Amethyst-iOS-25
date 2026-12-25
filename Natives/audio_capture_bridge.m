@@ -6,7 +6,7 @@
 // return value here, and the Java side turns it into a LineUnavailableException.
 
 #import <AVFoundation/AVFoundation.h>
-#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #include <stdatomic.h>
 #include <stdio.h>
 
@@ -122,6 +122,9 @@ static size_t rawRead(RawAudio *raw, float *samples, size_t maxFrames) {
         name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(mediaServicesReset:)
         name:AVAudioSessionMediaServicesWereResetNotification object:nil];
+    // iOS does not promise to tell when an interruption has ended
+    [center addObserver:self selector:@selector(appActivated:)
+        name:UIApplicationDidBecomeActiveNotification object:nil];
     return self;
 }
 
@@ -286,6 +289,14 @@ static size_t rawRead(RawAudio *raw, float *samples, size_t maxFrames) {
     if (type != AVAudioSessionInterruptionTypeEnded) return;
     dispatch_async(_engineQueue, ^{
         if (!self->_wantsRunning) return;
+        [AVAudioSession.sharedInstance setActive:YES error:nil];
+        [self restartEngine];
+    });
+}
+
+- (void)appActivated:(NSNotification *)notification {
+    dispatch_async(_engineQueue, ^{
+        if (!self->_wantsRunning || self->_engine.isRunning) return;
         [AVAudioSession.sharedInstance setActive:YES error:nil];
         [self restartEngine];
     });

@@ -149,6 +149,7 @@ add_library(audio_capture SHARED
 )
 target_link_libraries(audio_capture
   "-framework AVFoundation"
+  "-framework UIKit"
 )
 
 # Angel Aura Amethyst

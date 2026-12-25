@@ -24,7 +24,8 @@ sys.path.insert(0, os.path.join(ROOT, 'tests'))
 from minecraft import VERSION, add_fabric, download, fetch  # noqa: E402
 
 # SDL_scancode.h
-KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2, KEY_CONTROL = 26, 4, 6, 23, 25, 40, 41, 59, 224
+KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2 = 26, 4, 6, 23, 25, 40, 41, 59
+KEY_CONTROL = 224
 
 
 def prepare(work):
@@ -128,13 +129,16 @@ class Game:
             time.sleep(0.5)
         raise AssertionError(f'"{pattern}" did not show up within {timeout} s')
 
+    def screenshots(self):
+        return set(glob.glob(f'{self.directory}/screenshots/*.png'))
+
     def screenshot(self, name, size, timeout=30):
-        before = set(glob.glob(f'{self.directory}/screenshots/*.png'))
+        before = self.screenshots()
         end = time.time() + timeout
         while time.time() < end:
             self.press(KEY_F2)
             time.sleep(3)
-            new = set(glob.glob(f'{self.directory}/screenshots/*.png')) - before
+            new = self.screenshots() - before
             if new:
                 path = f'{self.directory}/{name}.png'
                 shutil.copy(max(new, key=os.path.getmtime), path)
@@ -188,16 +192,38 @@ class Game:
         time.sleep(5)
         self.screenshot('5-resized', (1000, 700))
 
+        # What the launcher does when the app leaves the screen: open the menu and stand still. Nobody tells that
+        # a key is let go of in the background.
+        self.send(f'key {KEY_CONTROL} 1')
+        self.press(KEY_ESCAPE)
         self.send('active 0')
-        time.sleep(4)
+        self.wait(r'\[host\] relative mouse 0', 10)
+        self.wait(r'\[host\] active 0 done', 10)
+        before = self.screenshots()
+        self.press(KEY_F2)
+        time.sleep(3)
+        assert self.screenshots() == before, 'the game goes on in the background'
         self.send('active 1')
-        time.sleep(2)
+        self.wait(r'\[host\] active 1 done', 10)
+        time.sleep(3)
         self.screenshot('6-back-from-background', (1000, 700))
 
-        self.press(KEY_ESCAPE)
+        # "Back to Game" with a controller: presses the left button and lets go of something else, because the
+        # menu has closed by then
+        self.send('motion 500 210', 'button 1 1', 'button 3 0')
+        self.wait(r'\[host\] relative mouse 1', 20)
+        self.press(KEY_T)
         self.wait(r'\[host\] relative mouse 0', 20)
-        time.sleep(2)
-        self.screenshot('7-paused', (1000, 700))
+        time.sleep(1)
+        # With Control still down, A would select everything and b replace it
+        self.type('aa')
+        self.press(KEY_A)
+        self.type('b')
+        # The next left click has to arrive, it puts the cursor in front of the text
+        self.click(9, 684)
+        self.type('c')
+        self.press(KEY_ENTER)
+        self.wait(r'<Tester> caab', 20)
 
 
 def main():

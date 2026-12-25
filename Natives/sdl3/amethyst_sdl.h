@@ -20,7 +20,6 @@ typedef enum {
     AMETHYST_SDL_BUTTON,          // code (SDL_BUTTON_*), down
     AMETHYST_SDL_SCROLL,          // x and y, positive y is away from the player
     AMETHYST_SDL_SURFACE_CHANGED, // the size or the refresh rate of the surface
-    AMETHYST_SDL_ACTIVE,          // down while the app is on the screen
 } AmethystSDLEventType;
 
 typedef struct {
@@ -62,12 +61,16 @@ typedef struct {
     int (*createVulkanSurface)(void *instance, void *vkGetInstanceProcAddr, const void *allocator, uint64_t *surface);
 } AmethystSDLHost;
 
-// Exported by libSDL3.dylib. setHost() comes first and only once, pushEvent() may then be called on any
+// Exported by libSDL3.dylib. setHost() comes first and only once, the others may then be called on any
 // thread at any time.
 #define AMETHYST_SDL_SET_HOST "AmethystSDL_SetHost"
 #define AMETHYST_SDL_PUSH_EVENT "AmethystSDL_PushEvent"
+#define AMETHYST_SDL_SET_ACTIVE "AmethystSDL_SetActive"
 typedef bool (*AmethystSDL_SetHost_t)(const AmethystSDLHost *host);
 typedef void (*AmethystSDL_PushEvent_t)(const AmethystSDLEvent *event);
+// The game stands still while it is not active. Waits up to timeout milliseconds for that and returns
+// whether it has been successful.
+typedef bool (*AmethystSDL_SetActive_t)(bool active, int timeout);
 
 #ifdef __cplusplus
 }

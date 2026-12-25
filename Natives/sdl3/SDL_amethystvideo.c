@@ -28,6 +28,10 @@
 
 #define EVENT_CAPACITY 4096
 
+// When the app leaves the screen, the game may still go this often through its main loop. It needs that to
+// react to the Escape key, with which the launcher opens the menu and thereby stops the world.
+#define ROUNDS_BEFORE_PAUSE 4
+
 static AmethystSDLHost host;
 
 // Input arrives on the main thread of the app, while SDL wants it on the thread that pumps events
@@ -36,6 +40,9 @@ static struct
     SDL_Mutex *lock;
     AmethystSDLEvent events[EVENT_CAPACITY];
     int first, count;
+
+    SDL_Condition *activeChanged;
+    bool inBackground, paused;
 } queue;
 
 // Interface for the launcher
@@ -46,10 +53,11 @@ EXPORT bool AmethystSDL_SetHost(const AmethystSDLHost *newHost)
         return false;
     }
     host = *newHost;
+    queue.activeChanged = SDL_CreateCondition();
     queue.lock = SDL_CreateMutex();
     // SDL insists on this where main() belongs to the app
     SDL_SetMainReady();
-    return queue.lock != NULL;
+    return queue.lock && queue.activeChanged;
 }
 
 EXPORT void AmethystSDL_PushEvent(const AmethystSDLEvent *event)
@@ -68,6 +76,50 @@ EXPORT void AmethystSDL_PushEvent(const AmethystSDLEvent *event)
         queue.events[(queue.first + queue.count++) % EVENT_CAPACITY] = *event;
     }
     SDL_UnlockMutex(queue.lock);
+}
+
+EXPORT bool AmethystSDL_SetActive(bool active, int timeout)
+{
+    const Uint64 end = SDL_GetTicks() + timeout;
+    bool done;
+
+    if (!queue.lock) {
+        return true;
+    }
+    SDL_LockMutex(queue.lock);
+    queue.inBackground = !active;
+    SDL_BroadcastCondition(queue.activeChanged);
+    while (!active && !queue.paused && SDL_GetTicks() < end) {
+        SDL_WaitConditionTimeout(queue.activeChanged, queue.lock, (Sint32)(end - SDL_GetTicks()));
+    }
+    done = active || queue.paused;
+    SDL_UnlockMutex(queue.lock);
+    return done;
+}
+
+/* iOS does not let an app use the GPU in the background. OpenGL would only draw nothing, but Vulkan loses its
+ * device for good and the game ends. It would not even stop drawing if its window was minimized, so keep it
+ * here, where it comes by once per frame. Returns whether that has happened. */
+static bool PauseInBackground(void)
+{
+    static int rounds;
+    bool hasPaused = false;
+
+    SDL_LockMutex(queue.lock);
+    if (!queue.inBackground) {
+        rounds = 0;
+    } else if (++rounds >= ROUNDS_BEFORE_PAUSE) {
+        queue.paused = true;
+        SDL_BroadcastCondition(queue.activeChanged);
+        while (queue.inBackground) {
+            SDL_WaitCondition(queue.activeChanged, queue.lock);
+        }
+        queue.paused = false;
+        rounds = 0;
+        hasPaused = true;
+    }
+    SDL_UnlockMutex(queue.lock);
+    return hasPaused;
 }
 
 static bool NextEvent(AmethystSDLEvent *event)
@@ -166,25 +218,30 @@ static void SurfaceChanged(SDL_VideoDevice *_this)
     }
 }
 
-// iOS does not let an app use the GPU in the background. The game stops drawing if it is minimized.
-static void ActiveChanged(SDL_VideoDevice *_this, bool active)
+// Input
+
+// Nobody tells about keys and buttons that are let go of while the app is in the background
+static void ReleaseEverything(void)
 {
-    SDL_Window *window;
-    for (window = _this->windows; window; window = window->next) {
-        if (!(window->flags & SDL_WINDOW_HIDDEN)) {
-            SDL_SendWindowEvent(window, active ? SDL_EVENT_WINDOW_RESTORED : SDL_EVENT_WINDOW_MINIMIZED, 0, 0);
-        }
+    int button;
+    SDL_ResetKeyboard();
+    for (button = 1; button <= 8; ++button) {
+        SDL_SendMouseButton(0, SDL_GetKeyboardFocus(), SDL_DEFAULT_MOUSE_ID, (Uint8)button, false);
     }
 }
 
-// Input
-
+/* A button on the screen or on a controller can stand for something else once a menu has opened or closed, and
+ * then the launcher releases something else than it has pressed. SDL would ignore the next press of what is still
+ * down, so release it first. It ignores that in turn for everything that is not down. */
 static void HandleEvent(SDL_VideoDevice *_this, const AmethystSDLEvent *event)
 {
     SDL_Window *window = SDL_GetKeyboardFocus();
 
     switch (event->type) {
     case AMETHYST_SDL_KEY:
+        if (event->down) {
+            SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, 0, (SDL_Scancode)event->code, false);
+        }
         SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, 0, (SDL_Scancode)event->code, event->down);
         break;
     case AMETHYST_SDL_TEXT:
@@ -202,6 +259,9 @@ static void HandleEvent(SDL_VideoDevice *_this, const AmethystSDLEvent *event)
         SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, true, event->x, event->y);
         break;
     case AMETHYST_SDL_BUTTON:
+        if (event->down) {
+            SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, (Uint8)event->code, false);
+        }
         SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, (Uint8)event->code, event->down);
         break;
     case AMETHYST_SDL_SCROLL:
@@ -210,15 +270,16 @@ static void HandleEvent(SDL_VideoDevice *_this, const AmethystSDLEvent *event)
     case AMETHYST_SDL_SURFACE_CHANGED:
         SurfaceChanged(_this);
         break;
-    case AMETHYST_SDL_ACTIVE:
-        ActiveChanged(_this, event->down);
-        break;
     }
 }
 
 static void AMETHYST_PumpEvents(SDL_VideoDevice *_this)
 {
     AmethystSDLEvent event;
+
+    if (PauseInBackground()) {
+        ReleaseEverything();
+    }
     while (NextEvent(&event)) {
         HandleEvent(_this, &event);
     }

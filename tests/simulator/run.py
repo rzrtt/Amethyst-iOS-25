@@ -124,6 +124,13 @@ def check_crashes(device, app, work):
                    'long long $denied = $open(0, 0, 48000.0f, 0)', '$denied')
     assert result(output, '$disabled') == '0' and result(output, '$denied') == '0', output
 
+    # iOS lays out the window in the middle of the sign-in, for example because the sheet for a passkey closes
+    output = debug(pid,
+                   '(id)[(id)[(id)NSClassFromString(@"MicrosoftAuthenticator") alloc] initWithInput:@"code"]',
+                   'id $split = (id)[(id)[(id)NSClassFromString(@"UIWindow") mainWindow] rootViewController]',
+                   '(void)[(id)[(id)[(id)[$split viewControllers] objectAtIndex:(long)0] topViewController] updateAccountInfo]')
+    assert 'error:' not in output, output
+
     # Xbox Live declines the account and says why, which arrives as a string
     debug(pid,
           'id $accounts = (id)[[(id)NSClassFromString(@"AccountListViewController") alloc] init]',
@@ -132,7 +139,7 @@ def check_crashes(device, app, work):
     time.sleep(4)
     screenshot(device, f'{work}/2-declined-account.png')
     assert is_running(pid), 'the app has crashed'
-    print('ok    the app survived a disabled and a denied microphone and a declined account', flush=True)
+    print('ok    microphone turned off, microphone denied, layout during sign-in, declined account', flush=True)
 
 
 def create_ipad():

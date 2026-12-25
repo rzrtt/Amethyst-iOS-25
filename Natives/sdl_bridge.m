@@ -1,10 +1,12 @@
 #import <QuartzCore/CAMetalLayer.h>
 
 #import "SurfaceViewController.h"
+#import "UIKit+hook.h"
 #import "ios_uikit_bridge.h"
 #import "sdl_bridge.h"
 
 #include <dlfcn.h>
+#include <unistd.h>
 
 #include "glfw_keycodes.h"
 #include "sdl3/amethyst_sdl.h"
@@ -13,6 +15,7 @@
 BOOL isUsingSDL;
 
 static AmethystSDL_PushEvent_t pushEvent;
+static AmethystSDL_SetActive_t setActive;
 static BOOL vulkanAllowed;
 static NSString *optionsPath;
 
@@ -96,16 +99,24 @@ static int showMessageBox(const char *title, const char *message, const char *co
     __block int result = -1;
     dispatch_semaphore_t answered = dispatch_semaphore_create(0);
     dispatch_async(dispatch_get_main_queue(), ^{
+        // In a window of its own. The main one refuses a second alert, and then the game would wait for ever.
+        UIWindow *window = [[UIWindow alloc] initWithWindowScene:UIWindow.mainWindow.windowScene];
+        window.rootViewController = [UIViewController new];
+        window.windowLevel = UIWindowLevelAlert + 1;
+        [window makeKeyAndVisible];
+
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:titleString
             message:messageString preferredStyle:UIAlertControllerStyleAlert];
         [buttonTitles enumerateObjectsUsingBlock:^(NSString *buttonTitle, NSUInteger i, BOOL *stop) {
             [alert addAction:[UIAlertAction actionWithTitle:buttonTitle style:UIAlertActionStyleDefault
             handler:^(UIAlertAction *action) {
+                window.hidden = YES;
+                [UIWindow.mainWindow makeKeyWindow];
                 result = (int)i;
                 dispatch_semaphore_signal(answered);
             }]];
         }];
-        [currentVC() presentViewController:alert animated:YES completion:nil];
+        [window.rootViewController presentViewController:alert animated:YES completion:nil];
     });
     dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
     return result;
@@ -222,6 +233,7 @@ NSString *SDLBridge_connect(BOOL allowVulkan, NSString *gameDir) {
         return [NSString stringWithFormat:@"%@ does not belong to this launcher", path];
     }
     pushEvent = dlsym(sdl, AMETHYST_SDL_PUSH_EVENT);
+    setActive = dlsym(sdl, AMETHYST_SDL_SET_ACTIVE);
     return nil;
 }
 
@@ -363,5 +375,12 @@ void SDLBridge_surfaceChanged(void) {
 }
 
 void SDLBridge_setActive(BOOL active) {
-    push((AmethystSDLEvent){.type = AMETHYST_SDL_ACTIVE, .down = active});
+    if (!setActive) return;
+    // Not for ever. The game may be busy loading, or wait for the main thread itself.
+    if (!setActive(active, 1500)) {
+        NSLog(@"[SDL] The game does not pause in the background");
+    } else if (!active) {
+        // The GPU has to have started with the last frame, iOS stops everything else
+        usleep(50000);
+    }
 }

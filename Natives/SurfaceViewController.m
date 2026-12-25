@@ -298,11 +298,9 @@ static GameSurfaceView* pojavWindow;
     if(!getPrefBool(@"video.silence_other_audio")) {
         options |= AVAudioSessionCategoryOptionMixWithOthers;
     }
-    // This runs whenever the settings are closed. Reactivating the session interrupts the sound and a
-    // microphone that is in use, so leave it alone unless something has changed.
+    // This runs whenever the settings are closed, also during the game. So leave the session alone unless
+    // something has changed, and don't deactivate it: that would end the sound of the game for good.
     if (![session.category isEqualToString:category] || session.categoryOptions != options) {
-        // Deactivate before changing category to avoid audio glitches
-        [session setActive:NO error:nil];
         if (![session setCategory:category withOptions:options error:&sessionError]) {
             NSLog(@"[Audio] Could not set category %@: %@", category, sessionError);
         }
@@ -742,6 +740,16 @@ static GameSurfaceView* pojavWindow;
     [super pressesEnded:presses withEvent:event];
 }
 
+// Instead of the one above if something else takes the keyboard, for example with Command-Tab
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses) {
+        if (press.key != nil) {
+            [KeyboardInput sendKeyEvent:press.key down:NO];
+        }
+    }
+    [super pressesCancelled:presses withEvent:event];
+}
+
 - (BOOL)prefersPointerLocked {
     return GCMouse.mice.count > 0 && (isGrabbing || virtualMouseEnabled);
 }
@@ -798,11 +806,11 @@ static GameSurfaceView* pojavWindow;
     if (sender.state == UIGestureRecognizerStateRecognized) {
         if (currentHotbarSlot == -1) {
             if (!self.enableMouseGestures) return;
-            CallbackBridge_nativeSendMouseButton(isGrabbing == JNI_TRUE ?
-                GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT, 1, 0);
+            // The click can open or close a menu, so it has to be the same button afterwards
+            int button = isGrabbing == JNI_TRUE ? GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT;
+            CallbackBridge_nativeSendMouseButton(button, 1, 0);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                CallbackBridge_nativeSendMouseButton(isGrabbing == JNI_TRUE ?
-                    GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT, 0, 0);
+                CallbackBridge_nativeSendMouseButton(button, 0, 0);
             });
         } else {
             CallbackBridge_nativeSendKey(currentHotbarSlot, 0, 1, 0);

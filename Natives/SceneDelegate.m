@@ -48,6 +48,7 @@ extern UIWindow *mainWindow;
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     // Called when the scene has moved from an inactive state to an active state.
     // Use this method to restart any tasks that were paused (or not yet started) when the scene was inactive.
+    SDLBridge_setActive(YES);
 }
 
 
@@ -60,7 +61,6 @@ extern UIWindow *mainWindow;
 - (void)sceneWillEnterForeground:(UIScene *)scene {
     // Called as the scene transitions from the background to the foreground.
     // Use this method to undo the changes made on entering the background.
-    SDLBridge_setActive(YES);
 }
 
 
