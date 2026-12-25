@@ -6,12 +6,13 @@
 MINECRAFT_VERSION selects another version than the newest.
 
 The app is built for devices. Changing the platform in the header of all its libraries is enough to run it in
-the simulator as well. Graphics are limited there, so this is about everything before that: whether iOS loads
-all libraries, whether Java starts and whether the game finds the launcher through SDL.
+the simulator as well, only MoltenVK has another version for it. Not every Mac lets the simulator use a
+microphone, so this only tests what happens without one.
 """
 
 import concurrent.futures
 import glob
+import io
 import json
 import os
 import plistlib
@@ -19,13 +20,18 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tests'))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+import fetch_lwjgl34  # noqa: E402
 from minecraft import VERSION, download  # noqa: E402
 
 BUNDLE_ID = 'org.catsruledogs.amethyst'
+MOLTENVK = ('https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar',
+            '562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276')
 PLAYER = 'Tester'
 GLFW_KEY_F2 = 291
 
@@ -49,6 +55,11 @@ def convert(app, target):
     for runtime in glob.glob(f'{target}/java_runtimes/*'):
         if not runtime.endswith('java-25-openjdk'):
             shutil.rmtree(runtime)
+    with tarfile.open(fileobj=io.BytesIO(fetch_lwjgl34.download(*MOLTENVK))) as tar:
+        name = 'MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK'
+        with open(f'{target}/Frameworks/lwjgl34/libMoltenVK.dylib', 'wb') as file:
+            file.write(tar.extractfile(name).read())
+    run('lipo', f'{target}/Frameworks/lwjgl34/libMoltenVK.dylib', '-thin', 'arm64', '-output', f'{target}/Frameworks/lwjgl34/libMoltenVK.dylib')
     libraries = [os.path.join(directory, file) for directory, _, files in os.walk(target) for file in files]
     libraries = [path for path in libraries if not os.path.islink(path) and is_macho(path)]
 
@@ -95,10 +106,6 @@ def screenshot(device, path):
     run('xcrun', 'simctl', 'io', device, 'screenshot', path, check=False)
 
 
-SESSION = ['id $session = (id)[(id)NSClassFromString(@"AVAudioSession") sharedInstance]',
-           '(BOOL)[$session setCategory:@"AVAudioSessionCategoryPlayAndRecord" error:(id *)0]']
-
-
 def check_crashes(device, app, work):
     """What used to end the app in version 2.1.3"""
     run('xcrun', 'simctl', 'privacy', device, 'revoke', 'microphone', BUNDLE_ID)
@@ -111,7 +118,9 @@ def check_crashes(device, app, work):
                    f'void *$library = (void *)dlopen("{app}/Frameworks/libaudio_capture.dylib", 2)',
                    'long long (*$open)(void *, void *, float, unsigned char) = (long long (*)(void *, void *, float, unsigned char))'
                    'dlsym($library, "Java_com_apple_ios_audio_NativeAudioCapture_init")',
-                   'long long $disabled = $open(0, 0, 48000.0f, 0)', '$disabled', *SESSION,
+                   'long long $disabled = $open(0, 0, 48000.0f, 0)', '$disabled',
+                   '(BOOL)[(id)[(id)NSClassFromString(@"AVAudioSession") sharedInstance] '
+                   'setCategory:@"AVAudioSessionCategoryPlayAndRecord" error:(id *)0]',
                    'long long $denied = $open(0, 0, 48000.0f, 0)', '$denied')
     assert result(output, '$disabled') == '0' and result(output, '$denied') == '0', output
 
@@ -124,35 +133,6 @@ def check_crashes(device, app, work):
     screenshot(device, f'{work}/2-declined-account.png')
     assert is_running(pid), 'the app has crashed'
     print('ok    the app survived a disabled and a denied microphone and a declined account', flush=True)
-
-
-def try_microphone(device, app, log):
-    """Records like a mod, from a thread of its own. Only tells what happened, as not every Mac lets the
-    simulator use a microphone."""
-    run('xcrun', 'simctl', 'privacy', device, 'grant', 'microphone', BUNDLE_ID)
-    pid = launch(device, 8)
-    output = debug(pid,
-                   f'(void *)dlopen("{app}/Frameworks/libaudio_capture.dylib", 2)', *SESSION,
-                   '(BOOL)[$session setActive:YES error:(id *)0]',
-                   'long $capture = (long)[(id)NSClassFromString(@"AudioCapture") alloc]', '$capture',
-                   'SEL $init = (SEL)sel_registerName("initWithSampleRate:bigEndian:")',
-                   'id $call = (id)[(id)NSClassFromString(@"NSInvocation") invocationWithMethodSignature:(id)[(id)$capture methodSignatureForSelector:$init]]',
-                   '(void)[$call setTarget:(id)$capture]', '(void)[$call setSelector:$init]',
-                   'double $rate = 48000', '(void)[$call setArgument:(void *)&$rate atIndex:(long)2]',
-                   'BOOL $bigEndian = 0', '(void)[$call setArgument:(void *)&$bigEndian atIndex:(long)3]',
-                   'id $thread = (id)[(id)[(id)NSClassFromString(@"NSOperationQueue") alloc] init]',
-                   '(void)[$thread setMaxConcurrentOperationCount:(long)1]',
-                   '(void)[$thread addOperation:(id)[(id)[(id)NSClassFromString(@"NSInvocationOperation") alloc] initWithInvocation:$call]]',
-                   '(void)[$thread addOperation:(id)[(id)[(id)NSClassFromString(@"NSInvocationOperation") alloc] '
-                   'initWithTarget:(id)$capture selector:(SEL)sel_registerName("start") object:(id)0]]')
-    time.sleep(15)
-    if is_running(pid):
-        output = debug(pid, f'unsigned long $bytes = (unsigned long)[(id){result(output, "$capture")} available]', '$bytes')
-        print(f"The microphone delivered {result(output, '$bytes')} bytes", flush=True)
-    else:
-        print('The app ended while it used the microphone', flush=True)
-    with open(log, errors='replace') as file:
-        print(''.join(line for line in file if '[AudioCapture]' in line), flush=True)
 
 
 def create_ipad():
@@ -221,7 +201,6 @@ def play(device, simulator_app, documents, work):
     log = f'{documents}/latestlog.txt'
     os.environ['SIMCTL_CHILD_JIT_FLAGS'] = '0'
     check_crashes(device, simulator_app, work)
-    try_microphone(device, simulator_app, log)
     pid = launch(device, 8)
     print(debug(pid,
                 f'(id)[(id)NSClassFromString(@"BaseAuthenticator") loadSavedName:@"{PLAYER}"]',
