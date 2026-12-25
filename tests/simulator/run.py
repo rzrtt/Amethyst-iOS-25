@@ -129,6 +129,21 @@ def create_ipad():
     sys.exit(f"no iPad for iOS {[system['version'] for system in systems]} in {[model['name'] for model in models]}")
 
 
+def collect(device, documents, work, start):
+    """Copies everything that explains a failure"""
+    time.sleep(10)  # macOS needs a moment to write a crash report
+    game = f'{documents}/instances/default'
+    reports = [path for path in glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')) if os.path.getmtime(path) > start]
+    for path in [f'{documents}/latestlog.txt', *reports, *glob.glob(f'{game}/crash-reports/*'), *glob.glob(f'{game}/hs_err*'),
+                 *glob.glob(f'{documents}/hs_err*'), *glob.glob(f'{game}/screenshots/*')]:
+        if os.path.exists(path):
+            shutil.copy(path, work)
+    with open(f'{work}/system.log', 'w') as file:
+        file.write(run('xcrun', 'simctl', 'spawn', device, 'log', 'show', '--style', 'compact', '--last', '3m', '--predicate',
+                       f'processImagePath CONTAINS "AngelAura" OR eventMessage CONTAINS "{BUNDLE_ID}"', check=False)[-400000:])
+    print('Collected ' + ', '.join(sorted(os.listdir(work))))
+
+
 def main():
     app, work = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     os.makedirs(work, exist_ok=True)
@@ -149,10 +164,21 @@ def main():
     with open(f'{game}/options.txt', 'w') as file:
         file.write('onboardAccessibility:false\nguiScale:2\ntutorialStep:none\n')
 
+    start = time.time()
+    try:
+        play(device, simulator_app, documents, work)
+    finally:
+        collect(device, documents, work, start)
+
+
+def play(device, simulator_app, documents, work):
+    game = f'{documents}/instances/default'
     os.environ['SIMCTL_CHILD_JIT_FLAGS'] = '0'
     pid = int(run('xcrun', 'simctl', 'launch', device, BUNDLE_ID).rsplit(':', 1)[1])
     time.sleep(20)
     run('xcrun', 'simctl', 'io', device, 'screenshot', f'{work}/1-launcher.png')
+    if not is_running(pid):
+        sys.exit('The launcher has ended')
     check_crashes(device, pid, simulator_app, work)
     run('xcrun', 'simctl', 'terminate', device, BUNDLE_ID)
     pid = int(run('xcrun', 'simctl', 'launch', device, BUNDLE_ID).rsplit(':', 1)[1])
@@ -188,9 +214,6 @@ def main():
         time.sleep(8)
     run('xcrun', 'simctl', 'io', device, 'screenshot', f'{work}/4-game.png', check=False)
 
-    for path in [log, *glob.glob(f'{game}/crash-reports/*'), *glob.glob(f'{game}/hs_err*'), *glob.glob(f'{documents}/hs_err*'),
-                 *glob.glob(f'{game}/screenshots/*'), *glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/AngelAura*'))]:
-        shutil.copy(path, work)
     with open(log, errors='replace') as file:
         print('--- end of the log\n' + ''.join(file.readlines()[-150:]))
     sys.exit(reached < len(milestones))
