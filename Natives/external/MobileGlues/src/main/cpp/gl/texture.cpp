@@ -18,6 +18,7 @@
 #include "../gles/loader.h"
 #include "../includes.h"
 #include "FSR1/FSR1.h"
+#include "buffer.h"
 #include "framebuffer.h"
 #include "glsl/glsl_for_es.h"
 #include "log.h"
@@ -1067,19 +1068,22 @@ void glBindTexture(GLenum target, GLuint texture) {
     LOG()
     LOG_D("glBindTexture(%s, %d)", glEnumToString(target), texture)
     INIT_CHECK_GL_ERROR
-    if (hardware->emulate_texture_buffer && target == GL_TEXTURE_BUFFER) {
+    auto textureObject = GetOrCreateTextureObject(texture);
+    if (!hardware->emulate_texture_buffer || target != GL_TEXTURE_BUFFER) {
+        GLES.glBindTexture(target, texture);
+    } else if (textureObject->buffer) {
+        bind_buffer_texture(textureObject->buffer, textureObject->buffer_format);
+    } else if (texture) {
+        // Nothing but a name until glTexBuffer
         GLES.glActiveTexture(GL_TEXTURE0 + hardware->buffer_texture_unit);
         GLES.glBindTexture(GL_TEXTURE_2D, texture);
         GLES.glActiveTexture(GL_TEXTURE0 + gl_state->current_tex_unit);
-    } else {
-        GLES.glBindTexture(target, texture);
     }
     CHECK_GL_ERROR_NO_INIT
 
     int currentUnitIndex = GetCurrentTextureUnitIndex();
     auto& currentUnit = GetTextureUnit(currentUnitIndex);
     auto& bindingSlot = currentUnit.GetBindingSlot(ConvertGLEnumToTextureTarget(target));
-    auto textureObject = GetOrCreateTextureObject(texture);
     bindingSlot.Bind(textureObject);
 }
 

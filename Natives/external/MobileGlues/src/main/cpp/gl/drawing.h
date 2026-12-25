@@ -19,8 +19,6 @@
 #include "mg.h"
 
 struct SamplerInfo {
-    GLint locWidth;
-    GLint locHeight;
     std::vector<GLint> samplers;
 };
 

@@ -6,88 +6,49 @@
 #include "buffer.h"
 #include "framebuffer.h"
 #include "mg.h"
+#include "shader.h"
 #include "texture.h"
 #include <ankerl/unordered_dense.h>
 
 #define DEBUG 0
-
-GLuint bufSampelerProg;
-GLuint bufSampelerLoc;
-std::string bufSampelerName;
 
 extern UnorderedMap<GLuint, bool> program_map_is_sampler_buffer_emulated;
 extern UnorderedMap<GLuint, bool> program_map_is_atomic_counter_emulated;
 
 UnorderedMap<GLuint, SamplerInfo> g_samplerCacheForSamplerBuffer;
 
+// The buffer textures of a program are ordinary ones by now, and all of them look at the unit for their copies
 void setupBufferTextureUniforms(GLuint program) {
     LOG_D("setupBufferTextureUniforms, program: %d", program);
 
     if (!program_map_is_sampler_buffer_emulated[program]) return;
 
     if (g_samplerCacheForSamplerBuffer.find(program) == g_samplerCacheForSamplerBuffer.end()) {
-        auto& progSamplerInfo = g_samplerCacheForSamplerBuffer[program];
-        GLint locWidth = GLES.glGetUniformLocation(program, "u_BufferTexWidth");
-        GLint locHeight = GLES.glGetUniformLocation(program, "u_BufferTexHeight");
-        if (locWidth == -1) {
-            LOG_W("u_BufferTexWidth uniform not found in program %d", program);
-            return;
-        }
-
-        progSamplerInfo.locHeight = locHeight;
-        progSamplerInfo.locWidth = locWidth;
-        progSamplerInfo.samplers.clear();
+        auto& samplers = g_samplerCacheForSamplerBuffer[program].samplers;
+        samplers.clear();
 
         GLint numUniforms = 0;
         GLES.glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &numUniforms);
-        LOG_D("Program %d has %d active uniforms", program, numUniforms);
-
         for (GLint i = 0; i < numUniforms; ++i) {
-            const GLsizei bufSize = 256;
-            GLchar name[bufSize];
+            GLchar name[256];
             GLsizei length = 0;
             GLint size = 0;
             GLenum type = 0;
-            GLES.glGetActiveUniform(program, i, bufSize, &length, &size, &type, name);
+            GLES.glGetActiveUniform(program, i, sizeof(name), &length, &size, &type, name);
 
-            // The converted isamplerBuffer. Any other texture stays where it is, otherwise Sodium's block atlas and
-            // light map end up on the same unit as its buffer and the driver refuses to draw
-            if (type == GL_INT_SAMPLER_2D) {
-                GLint locSampler = GLES.glGetUniformLocation(program, name);
-                progSamplerInfo.samplers.push_back(locSampler);
+            // Any other texture stays where it is, otherwise Sodium's block atlas and light map end up on the same unit
+            // as its buffer and the driver refuses to draw
+            if ((type == GL_SAMPLER_2D || type == GL_INT_SAMPLER_2D || type == GL_UNSIGNED_INT_SAMPLER_2D) &&
+                is_buffer_sampler(name)) {
+                samplers.push_back(GLES.glGetUniformLocation(program, name));
             }
         }
     }
 
-    auto& progSamplerInfo = g_samplerCacheForSamplerBuffer[program];
-
-    GLint locWidth = progSamplerInfo.locWidth;
-    GLint locHeight = progSamplerInfo.locHeight;
-
-    for (auto locSampler : progSamplerInfo.samplers) {
-        if (locSampler < 0) {
-            continue;
-        }
-
-        GLuint prev_unit = gl_state->current_tex_unit;
-        const GLint unit = hardware->buffer_texture_unit;
-
-        GLES.glActiveTexture(GL_TEXTURE0 + unit);
-        GLint texId = 0;
-        GLES.glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
-        if (texId == 0) {
-            GLES.glActiveTexture(GL_TEXTURE0 + prev_unit);
-            continue;
-        }
-
-        auto texObject = mgGetTexObjectByID(texId);
-
-        GLES.glUniform1i(locSampler, unit);
-        GLES.glUniform1i(locWidth, texObject->width);
-        GLES.glUniform1i(locHeight, texObject->height);
-
-        GLES.glActiveTexture(GL_TEXTURE0 + prev_unit);
+    for (auto sampler : g_samplerCacheForSamplerBuffer[program].samplers) {
+        GLES.glUniform1i(sampler, hardware->buffer_texture_unit);
     }
+    refresh_buffer_texture();
 }
 
 void prepareForDraw() {

@@ -3,6 +3,8 @@
 //
 
 #include <cctype>
+#include <set>
+#include <string>
 #include "shader.h"
 
 #include <GL/gl.h>
@@ -45,8 +47,24 @@ bool is_direct_shader(const char *glsl)
     return es3_ability;
 }
 
-bool check_if_sampler_buffer_used(std::string str) {
-    return str.find("samplerBuffer") != std::string::npos;
+// The names of all buffer textures in shaders. The conversion itself does not know them if it comes from the cache
+static std::set<std::string> buffer_samplers;
+
+bool is_buffer_sampler(const std::string& name) {
+    return buffer_samplers.count(name);
+}
+
+bool check_if_sampler_buffer_used(const std::string& source) {
+    const std::string type = "samplerBuffer";
+    bool used = false;
+    for (size_t pos = 0; (pos = source.find(type, pos)) != std::string::npos; used = true) {
+        const size_t name = source.find_first_not_of(" \t\r\n", pos += type.length());
+        if (name == std::string::npos) continue;
+        size_t end = name;
+        while (end < source.length() && (isalnum((unsigned char)source[end]) || source[end] == '_')) end++;
+        if (end > name) buffer_samplers.insert(source.substr(name, end - name));
+    }
+    return used;
 }
 
 void glShaderSource(GLuint shader, GLsizei count, const GLchar *const* string, const GLint *length) {    

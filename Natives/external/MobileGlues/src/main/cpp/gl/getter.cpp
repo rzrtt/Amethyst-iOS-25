@@ -67,6 +67,15 @@ void glGetIntegerv(GLenum pname, GLint *params) {
             // Why is the real GL_MAX_TEXTURE_IMAGE_UNITS bigger than what GLES.glGetIntegerv returns?
             break;
         }
+        case GL_MAX_TEXTURE_BUFFER_SIZE:
+            if (hardware->emulate_texture_buffer) {
+                // See glTexBuffer
+                GLES.glGetIntegerv(GL_MAX_TEXTURE_SIZE, params);
+                (*params) *= 8192;
+            } else {
+                GLES.glGetIntegerv(pname, params);
+            }
+            break;
         case GL_CONTEXT_FLAGS: {
             (*params) = GL_CONTEXT_FLAG_ROBUST_ACCESS_BIT | GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT | GL_CONTEXT_FLAG_NO_ERROR_BIT;
             break;

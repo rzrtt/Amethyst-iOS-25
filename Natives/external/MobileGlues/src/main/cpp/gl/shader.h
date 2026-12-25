@@ -16,6 +16,8 @@ struct shader_t {
 
 extern struct shader_t shaderInfo;
 
+bool is_buffer_sampler(const std::string& name);
+
 #ifdef __cplusplus
 extern "C" {
 #endif

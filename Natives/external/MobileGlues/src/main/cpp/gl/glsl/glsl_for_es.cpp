@@ -344,7 +344,7 @@ bool checkIfAtomicCounterBufferEmulated(const std::string& glslCode) {
 
 std::string GLSLtoGLSLES(const char* glsl_code, GLenum glsl_type, uint essl_version, uint glsl_version, int& return_code) {
     std::string sha256_string(glsl_code);
-    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|4"; // Changes with this file
+    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|5"; // Changes with this file
     const char* cachedESSL = Cache::get_instance().get(sha256_string.c_str());
     if (cachedESSL) {
         LOG_D("GLSL Hit Cache:\n%s\n-->\n%s", glsl_code, cachedESSL)
@@ -579,8 +579,9 @@ bool process_non_opaque_atomic_to_ssbo(std::string& source) {
     return true;
 }
 
-// Buffers become textures here, so an index into them becomes a position. The index can contain calls and
-// parentheses itself, like in Sodium: texelFetch(u_SectionTimeInfo, int((u_RegionID * 256u) + uint(chunkId)))
+// Buffers become textures with rows of 8192 texels here (BUFFER_TEXTURE_WIDTH), so an index into them becomes a position. The
+// index can contain calls and parentheses itself, like in Sodium:
+// texelFetch(u_SectionTimeInfo, int((u_RegionID * 256u) + uint(chunkId)))
 static void rewrite_buffer_fetches(std::string& source) {
     const std::string name = "texelFetch";
     for (size_t pos = 0; (pos = source.find(name, pos)) != std::string::npos; pos += name.length()) {
@@ -603,36 +604,15 @@ static void rewrite_buffer_fetches(std::string& source) {
 
         std::string sampler = source.substr(open + 1, comma - open - 1);
         std::string index = "(" + source.substr(comma + 1, end - comma - 1) + ")";
-        source.replace(pos, end + 1 - pos, name + "(" + sampler + ", ivec2(" + index + " % u_BufferTexWidth, " +
-            index + " / u_BufferTexWidth), 0)");
+        source.replace(pos, end + 1 - pos, name + "(" + sampler + ", ivec2(" + index + " & 8191, " + index + " >> 13), 0)");
     }
 }
 
 void process_sampler_buffer(std::string& source) { // a simplized version, should be rewritten in the future
-    if (source.find("isamplerBuffer") == std::string::npos) {
-        return;
-    }
-
-    size_t pos = 0;
-    while ((pos = source.find("isamplerBuffer", pos)) != std::string::npos) {
-        source.replace(pos, 14, "isampler2D");
-        pos += 11;
-    }
-
+    const std::string type = "samplerBuffer"; // and isamplerBuffer, usamplerBuffer
+    if (source.find(type) == std::string::npos) return;
+    for (size_t pos = 0; (pos = source.find(type, pos)) != std::string::npos;) source.replace(pos, type.length(), "sampler2D");
     rewrite_buffer_fetches(source);
-
-    const char* uniformDecl = R"(
-uniform int u_BufferTexWidth;
-uniform int u_BufferTexHeight;
-)";
-
-    size_t insertion_point = find_insertion_point(source);
-    if (insertion_point != std::string::npos) {
-        insertion_point = source.find('\n', insertion_point);
-        if (insertion_point != std::string::npos) {
-            source.insert(insertion_point + 1, uniformDecl);
-        }
-    }
 }
 
 static void inject_textureQueryLod(std::string& glsl) {
