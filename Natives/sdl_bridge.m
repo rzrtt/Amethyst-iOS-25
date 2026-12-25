@@ -15,6 +15,7 @@
 BOOL isUsingSDL;
 
 static AmethystSDL_PushEvent_t pushEvent;
+static AmethystSDL_PrepareToLeave_t prepareToLeave;
 static AmethystSDL_SetActive_t setActive;
 static BOOL vulkanAllowed;
 static NSString *optionsPath;
@@ -233,6 +234,7 @@ NSString *SDLBridge_connect(BOOL allowVulkan, NSString *gameDir) {
         return [NSString stringWithFormat:@"%@ does not belong to this launcher", path];
     }
     pushEvent = dlsym(sdl, AMETHYST_SDL_PUSH_EVENT);
+    prepareToLeave = dlsym(sdl, AMETHYST_SDL_PREPARE_TO_LEAVE);
     setActive = dlsym(sdl, AMETHYST_SDL_SET_ACTIVE);
     return nil;
 }
@@ -374,13 +376,18 @@ void SDLBridge_surfaceChanged(void) {
     push((AmethystSDLEvent){.type = AMETHYST_SDL_SURFACE_CHANGED});
 }
 
+void SDLBridge_prepareToLeave(void) {
+    if (prepareToLeave) prepareToLeave();
+}
+
 void SDLBridge_setActive(BOOL active) {
     if (!setActive) return;
     // Not for ever. The game may be busy loading, or wait for the main thread itself.
-    if (!setActive(active, 1500)) {
-        NSLog(@"[SDL] The game does not pause in the background");
-    } else if (!active) {
+    BOOL done = setActive(active, 1500);
+    if (active) return;
+    if (done) {
         // The GPU has to have started with the last frame, iOS stops everything else
         usleep(50000);
     }
+    NSLog(@"[SDL] The game %@ in the background", done ? @"pauses" : @"does not pause");
 }

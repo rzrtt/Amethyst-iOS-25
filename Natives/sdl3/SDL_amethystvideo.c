@@ -28,8 +28,9 @@
 
 #define EVENT_CAPACITY 4096
 
-// When the app leaves the screen, the game may still go this often through its main loop. It needs that to
-// react to the Escape key, with which the launcher opens the menu and thereby stops the world.
+// The game goes at least this often through its main loop before it stands still. It needs that to react to the
+// Escape key, with which the launcher opens the menu and thereby stops the world. This starts while the app is still
+// on the screen: a picture that nobody shows any more can keep the GPU waiting until it gives up.
 #define ROUNDS_BEFORE_PAUSE 4
 
 static AmethystSDLHost host;
@@ -42,7 +43,7 @@ static struct
     int first, count;
 
     SDL_Condition *activeChanged;
-    bool inBackground, paused;
+    bool leaving, inBackground, paused;
 } queue;
 
 // Interface for the launcher
@@ -78,6 +79,16 @@ EXPORT void AmethystSDL_PushEvent(const AmethystSDLEvent *event)
     SDL_UnlockMutex(queue.lock);
 }
 
+EXPORT void AmethystSDL_PrepareToLeave(void)
+{
+    if (!queue.lock) {
+        return;
+    }
+    SDL_LockMutex(queue.lock);
+    queue.leaving = true;
+    SDL_UnlockMutex(queue.lock);
+}
+
 EXPORT bool AmethystSDL_SetActive(bool active, int timeout)
 {
     const Uint64 end = SDL_GetTicks() + timeout;
@@ -87,7 +98,7 @@ EXPORT bool AmethystSDL_SetActive(bool active, int timeout)
         return true;
     }
     SDL_LockMutex(queue.lock);
-    queue.inBackground = !active;
+    queue.leaving = queue.inBackground = !active;
     SDL_BroadcastCondition(queue.activeChanged);
     while (!active && !queue.paused) {
         const Uint64 now = SDL_GetTicks();
@@ -110,9 +121,9 @@ static bool PauseInBackground(void)
     bool hasPaused = false;
 
     SDL_LockMutex(queue.lock);
-    if (!queue.inBackground) {
+    if (!queue.leaving) {
         rounds = 0;
-    } else if (++rounds >= ROUNDS_BEFORE_PAUSE) {
+    } else if (++rounds >= ROUNDS_BEFORE_PAUSE && queue.inBackground) {
         queue.paused = true;
         SDL_BroadcastCondition(queue.activeChanged);
         while (queue.inBackground) {

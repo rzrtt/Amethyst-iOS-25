@@ -271,18 +271,29 @@ void handleFramebufferSizeJava(void* window, int w, int h) {
 // iOS does not let an app use the GPU in the background. Vulkan loses its device for good there and the game ends, so
 // it has to stand still. SDL_amethystvideo.c does the same for Minecraft 26.3 and later.
 
-// The game may still go this often through its main loop. It needs that to react to the Escape key of
-// CallbackBridge_pauseGameIfNeed, which stops the world.
+// The game goes at least this often through its main loop before that. It needs that to react to the Escape key of
+// CallbackBridge_pauseGameIfNeed, which stops the world. This starts while the app is still on the screen: a picture
+// that nobody shows any more can keep the GPU waiting until it gives up.
 #define ROUNDS_BEFORE_PAUSE 4
 
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t changed;
-    BOOL inBackground, paused;
+    BOOL leaving, inBackground, paused;
 } activity = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER};
 
 static uint8_t mouseButtonsDown;
 char getKeyModifiers(int key, int action);
+
+void CallbackBridge_prepareToLeave(void) {
+    if (isUsingSDL) {
+        SDLBridge_prepareToLeave();
+        return;
+    }
+    pthread_mutex_lock(&activity.lock);
+    activity.leaving = YES;
+    pthread_mutex_unlock(&activity.lock);
+}
 
 void CallbackBridge_setActive(BOOL active) {
     if (isUsingSDL) {
@@ -296,7 +307,7 @@ void CallbackBridge_setActive(BOOL active) {
     end.tv_nsec %= 1000000000;
 
     pthread_mutex_lock(&activity.lock);
-    activity.inBackground = !active;
+    activity.leaving = activity.inBackground = !active;
     pthread_cond_broadcast(&activity.changed);
     // Not for ever. The game may be busy loading, or wait for the main thread itself.
     int result = 0;
@@ -332,9 +343,9 @@ static void pauseInBackground(void* window) {
     static int rounds;
     BOOL hasPaused = NO;
     pthread_mutex_lock(&activity.lock);
-    if (!activity.inBackground) {
+    if (!activity.leaving) {
         rounds = 0;
-    } else if (++rounds >= ROUNDS_BEFORE_PAUSE) {
+    } else if (++rounds >= ROUNDS_BEFORE_PAUSE && activity.inBackground) {
         activity.paused = hasPaused = YES;
         pthread_cond_broadcast(&activity.changed);
         while (activity.inBackground) {

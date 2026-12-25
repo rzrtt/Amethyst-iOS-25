@@ -16,6 +16,7 @@
 #include "../../Natives/sdl3/amethyst_sdl.h"
 
 static AmethystSDL_PushEvent_t pushEvent;
+static AmethystSDL_PrepareToLeave_t prepareToLeave;
 static AmethystSDL_SetActive_t setActive;
 static int surfaceWidth = 1280, surfaceHeight = 720;
 static bool allowVulkan;
@@ -152,6 +153,9 @@ static void *readCommands(void *path) {
             event.type = AMETHYST_SDL_SCROLL;
         } else if (sscanf(line, "resize %d %d", &surfaceWidth, &surfaceHeight) == 2) {
             event.type = AMETHYST_SDL_SURFACE_CHANGED;
+        } else if (!strcmp(line, "leave")) {
+            prepareToLeave();
+            continue;
         } else if (sscanf(line, "active %d", &down) == 1) {
             LOG("active %d %s", down, setActive(down, 1500) ? "done" : "failed");
             continue;
@@ -182,6 +186,7 @@ __attribute__((visibility("default"))) int Agent_OnLoad(void *vm, char *options,
         return 1;
     }
     pushEvent = (AmethystSDL_PushEvent_t)dlsym(sdl, AMETHYST_SDL_PUSH_EVENT);
+    prepareToLeave = (AmethystSDL_PrepareToLeave_t)dlsym(sdl, AMETHYST_SDL_PREPARE_TO_LEAVE);
     setActive = (AmethystSDL_SetActive_t)dlsym(sdl, AMETHYST_SDL_SET_ACTIVE);
 
     pthread_t thread;

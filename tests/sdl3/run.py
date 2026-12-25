@@ -151,8 +151,9 @@ class SDLGame(Game):
         # a key is let go of in the background.
         self.send(f'key {KEY_CONTROL} 1')
         self.press(KEY_ESCAPE)
-        self.send('active 0')
+        self.send('leave')
         self.wait(r'\[host\] relative mouse 0', 10)
+        self.send('active 0')
         self.wait(r'\[host\] active 0 done', 10)
         before = self.screenshots()
         self.press(KEY_F2)

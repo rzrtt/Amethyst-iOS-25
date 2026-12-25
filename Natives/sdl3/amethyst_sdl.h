@@ -65,9 +65,12 @@ typedef struct {
 // thread at any time.
 #define AMETHYST_SDL_SET_HOST "AmethystSDL_SetHost"
 #define AMETHYST_SDL_PUSH_EVENT "AmethystSDL_PushEvent"
+#define AMETHYST_SDL_PREPARE_TO_LEAVE "AmethystSDL_PrepareToLeave"
 #define AMETHYST_SDL_SET_ACTIVE "AmethystSDL_SetActive"
 typedef bool (*AmethystSDL_SetHost_t)(const AmethystSDLHost *host);
 typedef void (*AmethystSDL_PushEvent_t)(const AmethystSDLEvent *event);
+// The app may be about to leave the screen, setActive() says how it went on
+typedef void (*AmethystSDL_PrepareToLeave_t)(void);
 // The game stands still while it is not active. Waits up to timeout milliseconds for that and returns
 // whether it has been successful.
 typedef bool (*AmethystSDL_SetActive_t)(bool active, int timeout);

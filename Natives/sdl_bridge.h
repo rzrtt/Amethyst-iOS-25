@@ -21,4 +21,5 @@ void SDLBridge_sendMouseButton(int glfwButton, BOOL down);
 void SDLBridge_sendScroll(CGFloat x, CGFloat y);
 void SDLBridge_surfaceChanged(void);
 // Main thread. Returns once the game does not use the GPU any more, if active is NO.
+void SDLBridge_prepareToLeave(void);
 void SDLBridge_setActive(BOOL active);
