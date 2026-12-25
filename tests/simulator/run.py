@@ -108,19 +108,33 @@ def check_crashes(device, pid, app, work):
     print('ok    the app survived both')
 
 
+def create_ipad():
+    """The newest iPad with the newest iOS that go together"""
+    def installed(kind):
+        return json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', kind, '--json']))[kind]
+
+    systems = [runtime for runtime in installed('runtimes') if runtime['isAvailable'] and '.iOS-' in runtime['identifier']]
+    systems.sort(key=lambda runtime: [int(number) for number in runtime['version'].split('.')], reverse=True)
+    models = [model for model in installed('devicetypes') if model['name'].startswith('iPad')]
+    models.sort(key=lambda model: model.get('minRuntimeVersion', 0), reverse=True)
+    for system in systems:
+        for model in models:
+            created = subprocess.run(['xcrun', 'simctl', 'create', 'Amethyst', model['identifier'], system['identifier']],
+                                     capture_output=True, text=True)
+            if not created.returncode:
+                print(f"{model['name']}, iOS {system['version']}", flush=True)
+                return created.stdout.strip().splitlines()[-1]
+    sys.exit(f"no iPad for iOS {[system['version'] for system in systems]} in {[model['name'] for model in models]}")
+
+
 def main():
     app, work = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     os.makedirs(work, exist_ok=True)
     simulator_app = f'{work}/simulator/AngelAuraAmethyst.app'
     convert(app, simulator_app)
 
-    runtimes = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'runtimes', '--json']))['runtimes']
-    newest = max((runtime for runtime in runtimes if runtime['isAvailable'] and runtime.get('platform') == 'iOS'),
-                 key=lambda runtime: [int(number) for number in runtime['version'].split('.')])
-    model = [kind for kind in newest['supportedDeviceTypes'] if kind['name'].startswith('iPad Pro')][-1]
-    print(f"{model['name']}, iOS {newest['version']}", flush=True)
     run('sudo', '-n', 'DevToolsSecurity', '-enable', check=False)
-    device = run('xcrun', 'simctl', 'create', 'Amethyst', model['identifier'], newest['identifier']).strip().splitlines()[-1]
+    device = create_ipad()
     run('xcrun', 'simctl', 'boot', device)
     run('xcrun', 'simctl', 'bootstatus', device, '-b')
     run('xcrun', 'simctl', 'install', device, simulator_app)
