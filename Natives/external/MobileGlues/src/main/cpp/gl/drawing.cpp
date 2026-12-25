@@ -50,7 +50,9 @@ void setupBufferTextureUniforms(GLuint program) {
             GLenum type = 0;
             GLES.glGetActiveUniform(program, i, bufSize, &length, &size, &type, name);
 
-            if (type == GL_SAMPLER_2D || type == GL_INT_SAMPLER_2D) {
+            // The converted isamplerBuffer. Any other texture stays where it is, otherwise Sodium's block atlas and
+            // light map end up on the same unit as its buffer and the driver refuses to draw
+            if (type == GL_INT_SAMPLER_2D) {
                 GLint locSampler = GLES.glGetUniformLocation(program, name);
                 progSamplerInfo.samplers.push_back(locSampler);
             }
@@ -68,7 +70,7 @@ void setupBufferTextureUniforms(GLuint program) {
         }
 
         GLuint prev_unit = gl_state->current_tex_unit;
-        const GLint unit = 15;
+        const GLint unit = hardware->buffer_texture_unit;
 
         GLES.glActiveTexture(GL_TEXTURE0 + unit);
         GLint texId = 0;
@@ -161,6 +163,11 @@ void glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const voi
     prepareForDraw();
     if (hardware->es_version < 320 && !g_gles_caps.GL_EXT_draw_elements_base_vertex &&
         !g_gles_caps.GL_OES_draw_elements_base_vertex) {
+        if (hardware->is_angle) { // has this one in every version
+            GLES.glDrawElementsInstancedBaseVertex(mode, count, type, indices, 1, basevertex);
+            CHECK_GL_ERROR
+            return;
+        }
         // TODO: use indirect drawing for GLES 3.1
         LOG_D("Emulating glDrawElementsBaseVertex")
         GLint prevElementBuffer;

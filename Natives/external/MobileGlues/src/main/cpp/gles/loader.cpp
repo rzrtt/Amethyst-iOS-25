@@ -96,6 +96,10 @@ void set_hardware() {
         hardware->emulate_texture_buffer = true;
     else
         hardware->emulate_texture_buffer = false;
+    hardware->is_angle = strstr((const char*)GLES.glGetString(GL_RENDERER), "ANGLE") != nullptr;
+    // The last one, because shader packs use all of the first ones
+    GLES.glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &hardware->buffer_texture_unit);
+    hardware->buffer_texture_unit--;
 }
 
 void init_gl_state() {

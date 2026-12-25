@@ -573,7 +573,7 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
         GLint boundTexture = 0;
         GLint prev_pixel_buffer_binding = 0;
 
-        GLES.glActiveTexture(GL_TEXTURE0 + 15);
+        GLES.glActiveTexture(GL_TEXTURE0 + hardware->buffer_texture_unit);
 
         GLES.glGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTexture);
         LOG_D("Current GL_TEXTURE_BINDING_BUFFER = %d", boundTexture);
@@ -582,6 +582,7 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
 
         if (!boundTexture) {
             LOG_D("No texture bound to GL_TEXTURE_BUFFER, skipping emulation.");
+            GLES.glActiveTexture(GL_TEXTURE0 + gl_state->current_tex_unit);
             return;
         }
 
@@ -621,14 +622,21 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
         GLES.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
         GLES.glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
 
+        // OpenGL ES only accepts the format and type that belong to the internal format, for example GL_INT for the
+        // GL_R32I of Sodium and GL_BYTE for the GL_R8I of Minecraft's clouds
+        GLenum format = GL_RGBA_INTEGER, type = GL_BYTE;
+        internal_convert(&internalformat, &type, &format);
+
         // TODO: Optimize the glTexImage2D call
-        GLES.glTexImage2D(GL_TEXTURE_2D, 0, internalformat, width, height, 0, GL_RED_INTEGER, GL_BYTE, nullptr);
+        GLES.glTexImage2D(GL_TEXTURE_2D, 0, internalformat, width, height, 0, format, type, nullptr);
 
         GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, real_buffer);
 
         for (GLuint row = 0; row < height; ++row) {
             void* offset = (void*)(row * width * pixelSize);
-            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, row, width, 1, GL_RED_INTEGER, GL_BYTE, offset);
+            // The buffer can end within the last row, reading any further is an error
+            GLsizei texels = std::min(width, numElements - row * width);
+            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, row, texels, 1, format, type, offset);
         }
 
         GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, prev_alignment);

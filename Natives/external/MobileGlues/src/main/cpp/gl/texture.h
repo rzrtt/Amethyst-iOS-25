@@ -83,6 +83,9 @@ GLAPI GLAPIENTRY void glPixelStorei(GLenum pname, GLint param);
 }
 #endif
 
+// Sets the format and type that belong to an internal format
+void internal_convert(GLenum *internal_format, GLenum *type, GLenum *format);
+
 enum class TextureTarget : unsigned int {
   TEXTURE_1D = 0,
   PROXY_TEXTURE_1D,

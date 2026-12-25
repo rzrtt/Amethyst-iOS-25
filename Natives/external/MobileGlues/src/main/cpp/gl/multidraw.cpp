@@ -140,6 +140,19 @@ void mg_glMultiDrawElementsBaseVertex_drawelements(GLenum mode, GLsizei* counts,
     LOG()
     void prepareForDraw();
     prepareForDraw();
+
+    // Everything below copies the indices of each draw, and Sodium has hundreds of them per frame. ANGLE can add the base
+    // vertex itself: it has this function of OpenGL ES 3.2 in every version, Minecraft uses it as well
+    if (hardware->is_angle) {
+        for (GLsizei i = 0; i < primcount; ++i) {
+            if (counts[i] > 0) {
+                GLES.glDrawElementsInstancedBaseVertex(mode, counts[i], type, indices[i], 1, basevertex[i]);
+            }
+        }
+        CHECK_GL_ERROR
+        return;
+    }
+
     GLint prevElementBuffer;
     GLES.glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prevElementBuffer);
 
