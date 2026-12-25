@@ -41,12 +41,6 @@ jobs:
           distribution: 'zulu'
           java-version: '8'
 
-      - name: Install tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install make wget ldid
-
       # Java runtimes, LWJGL, MoltenVK and the source of SDL, all pinned by their SHA-256
       - name: Cache downloads
         uses: actions/cache@v4
@@ -55,16 +49,7 @@ jobs:
           key: downloads-${{ hashFiles('scripts/fetch_*', 'scripts/build_sdl3.sh') }}
 
       - name: Build
-        shell: bash
-        run: |
-          export SDKPATH="$(xcrun --sdk iphoneos --show-sdk-path)" BOOTJDK="$JAVA_HOME/bin"
-          export CFLAGS=-Wno-error=implicit-function-declaration CXXFLAGS=-Wno-error=implicit-function-declaration
-          VERSION="$(plutil -extract CFBundleShortVersionString raw Natives/Info.plist)"
-          # vtool warns about the signature of every single library, ldid renews it right after
-          gmake -j"$(sysctl -n hw.ncpu)" dsym package PLATFORM=2 VERSION="$VERSION" 2> >(grep -v 'code signature will be invalid' >&2)
-
-      - name: Check the app
-        run: python3 scripts/check_app.py artifacts/Payload/AngelAuraAmethyst.app
+        run: scripts/ci_build.sh
 
       - name: Upload IPA
         uses: actions/upload-artifact@v5

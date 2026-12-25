@@ -1,0 +1,20 @@
+# Builds the app if GitHub has no Mac to spare. Starts by hand or through the API only, the free minutes are
+# limited.
+workflows:
+  app:
+    name: App
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: 16.4
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/depends/downloads
+    scripts:
+      - name: Build
+        script: scripts/ci_build.sh
+      # The upload of artifacts fails for an unsigned .ipa
+      - name: Pack
+        script: ditto -c -k artifacts/*-ios.ipa artifacts/ipa.zip
+    artifacts:
+      - artifacts/ipa.zip

@@ -8,10 +8,7 @@ Needs Java 25 in PATH, a C compiler, Mesa with llvmpipe and lavapipe, and the EG
 screenshots end up in WORK_DIR/<graphics>. The game runs offline with a made-up player name.
 """
 
-import concurrent.futures
 import glob
-import hashlib
-import json
 import os
 import re
 import shutil
@@ -19,69 +16,25 @@ import struct
 import subprocess
 import sys
 import time
-import urllib.request
 import zipfile
 
-VERSION = '26.4.1'
-MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
-ASSETS = 'https://resources.download.minecraft.net/'
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+from minecraft import VERSION, download  # noqa: E402
 
 # SDL_scancode.h
 KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2, KEY_CONTROL = 26, 4, 6, 23, 25, 40, 41, 59, 224
 
 
-def fetch(url, path, sha1=None):
-    if not os.path.exists(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        for attempt in range(4):
-            try:
-                with urllib.request.urlopen(url, timeout=60) as response:
-                    data = response.read()
-                break
-            except OSError:
-                if attempt == 3:
-                    raise
-                time.sleep(2 ** attempt)
-        if sha1 and hashlib.sha1(data).hexdigest() != sha1:
-            raise ValueError(f'{url} is damaged')
-        with open(path, 'wb') as file:
-            file.write(data)
-    return path
-
-
-def allowed_on_linux(library):
-    rules = library.get('rules')
-    return not rules or any(rule['action'] == 'allow' and rule.get('os', {}).get('name', 'linux') == 'linux' for rule in rules)
-
-
 def prepare(work):
     """Returns the class path and the version file"""
-    with open(fetch(MANIFEST, f'{work}/manifest.json')) as file:
-        entry = next(version for version in json.load(file)['versions'] if version['id'] == VERSION)
-    with open(fetch(entry['url'], f'{work}/{VERSION}.json', entry['sha1'])) as file:
-        version = json.load(file)
-
-    downloads = [(version['downloads']['client'], f'{work}/client.jar')]
-    for library in filter(allowed_on_linux, version['libraries']):
-        name, artifact = library['name'], library['downloads']['artifact']
+    def wanted(name):
         # The Java part of LWJGL comes from fetch_lwjgl34.py and SDL from build_sdl3.sh
-        if name.startswith('org.lwjgl:') and (not name.endswith(':natives-linux') or 'lwjgl-sdl' in name):
-            continue
-        if name.startswith('com.mojang:text2speech:'):
-            continue
-        downloads.append((artifact, f"{work}/libraries/{artifact['path']}"))
-    classpath = [path for _, path in downloads]
+        if name.startswith('org.lwjgl:'):
+            return name.endswith(':natives-linux') and 'lwjgl-sdl' not in name
+        return not name.startswith('com.mojang:text2speech:')
 
-    index = version['assetIndex']
-    with open(fetch(index['url'], f"{work}/assets/indexes/{index['id']}.json", index['sha1'])) as file:
-        objects = json.load(file)['objects']
-    for name, item in objects.items():
-        if '/sounds/' not in name or name.endswith('sounds.json'):
-            path = f"{item['hash'][:2]}/{item['hash']}"
-            downloads.append(({'url': ASSETS + path, 'sha1': item['hash']}, f'{work}/assets/objects/{path}'))
-    with concurrent.futures.ThreadPoolExecutor(32) as pool:
-        list(pool.map(lambda item: fetch(item[0]['url'], item[1], item[0].get('sha1')), downloads))
+    version, classpath = download(work, 'linux', wanted)
 
     # What the app contains
     subprocess.run([sys.executable, f'{ROOT}/scripts/fetch_lwjgl34.py', f'{work}/lwjgl34'], check=True, stdout=subprocess.DEVNULL)
