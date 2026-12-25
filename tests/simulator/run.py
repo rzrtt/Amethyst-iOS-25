@@ -65,7 +65,8 @@ def convert(app, target):
 
     def change(path):
         run('vtool', '-arch', 'arm64', '-set-build-version', '7', '14.0', '16.0', '-replace', '-output', path, path)
-        run('codesign', '--force', '--sign', '-', path)
+        if path != os.path.join(target, 'AngelAuraAmethyst'):  # signed with the whole app below
+            run('codesign', '--force', '--sign', '-', path)
 
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         list(pool.map(change, libraries))
