@@ -95,23 +95,33 @@ def is_running(pid):
     return subprocess.run(['kill', '-0', str(pid)], stderr=subprocess.DEVNULL).returncode == 0
 
 
-def launch(device, seconds):
+def launch(device, log):
+    """Starts the launcher and waits until it is ready"""
     run('xcrun', 'simctl', 'terminate', device, BUNDLE_ID, check=False)
+    if os.path.exists(log):
+        os.remove(log)
     pid = int(run('xcrun', 'simctl', 'launch', device, BUNDLE_ID).rsplit(':', 1)[1])
-    time.sleep(seconds)
-    return pid
+    end = time.time() + 120
+    while time.time() < end:
+        time.sleep(2)
+        if os.path.exists(log):
+            with open(log, errors='replace') as file:
+                if '[VersionList] Got' in file.read():
+                    time.sleep(3)
+                    return pid
+        assert is_running(pid), 'the launcher has ended'
+    sys.exit('the launcher does not get ready')
 
 
 def screenshot(device, path):
     run('xcrun', 'simctl', 'io', device, 'screenshot', path, check=False)
 
 
-def check_crashes(device, app, work):
+def check_crashes(device, app, log, work):
     """What used to end the app in version 2.1.3"""
     run('xcrun', 'simctl', 'privacy', device, 'revoke', 'microphone', BUNDLE_ID)
-    pid = launch(device, 20)
+    pid = launch(device, log)
     screenshot(device, f'{work}/1-launcher.png')
-    assert is_running(pid), 'the launcher has ended'
 
     # A mod opens the microphone although it is turned off in the launcher, then although iOS denies it
     output = debug(pid,
@@ -207,8 +217,8 @@ def play(device, simulator_app, documents, work):
     game = f'{documents}/instances/default'
     log = f'{documents}/latestlog.txt'
     os.environ['SIMCTL_CHILD_JIT_FLAGS'] = '0'
-    check_crashes(device, simulator_app, work)
-    pid = launch(device, 8)
+    check_crashes(device, simulator_app, log, work)
+    pid = launch(device, log)
     print(debug(pid,
                 f'(id)[(id)NSClassFromString(@"BaseAuthenticator") loadSavedName:@"{PLAYER}"]',
                 f'id $metadata = (id)parseJSONFromFile(@"{game}/versions/{VERSION}/{VERSION}.json")',
