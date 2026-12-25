@@ -98,7 +98,7 @@ def prepare(work):
     os.rename(f'{classes}/agent/com/sun/jna/Platform.class', f'{classes}/agent/com/sun/jna/Platform.class.patch')
     subprocess.run(['jar', '-cfm', f'{work}/agent.jar', f'{ROOT}/JavaApp/src/patchjna_agent.txt', '-C', f'{classes}/agent', '.'], check=True)
 
-    jna = next(path for path in classpath if re.search(r'/jna-[^/]+\.jar$', path))
+    jna = next(path for path in classpath if re.search(r'/jna-\d[^/]*\.jar$', path))
     with zipfile.ZipFile(jna) as jar, open(f'{work}/native/libjnidispatch.so', 'wb') as file:
         file.write(jar.read('com/sun/jna/linux-x86-64/libjnidispatch.so'))
     subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wno-unused-parameter', '-o', f'{work}/native/libhost.so',

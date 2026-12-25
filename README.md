@@ -1,16 +1,41 @@
-**THIS REPOSITORY HAS BEEN ARCHIVED! GO CHECK OUT TAYLEN'S REPO! https://github.com/Taylen-chud/Amethyst-iOS**
+# Amethyst iOS 25
 
-**All versions of iOS (14 and later), now work, including every version of iOS 26 and iOS 27 beta, with proper TXM logic!**
+Runs Minecraft: Java Edition on iPhone and iPad, up to version 26.4.1. This is a fork of
+[catsruledogs/Amethyst-iOS-25](https://github.com/catsruledogs/Amethyst-iOS-25), which has been archived, and
+of [Angel Aura Amethyst](https://github.com/AngelAuraMC/Amethyst-iOS). It is unofficial, so please don't
+report problems with it to them.
 
-**Mojang is moving the windowing and keyboard system from GLFW to SDL3, and I need help in order to make Amethyst use this. If anyone is able to assist, there is a post about it in Issues like always.**
+## What is different here
 
-**All the new versions of Minecraft work as of right now, however the newest snapshots don't. This is because of SDL3, which I am working on. The keyboard is fixed! It is currently recommended to use Zinc renderer (Mesa 25 via MoltenVK) for best performance, or LTW renderer if you are playing 1.21.1 and below. If you want to use Vulkan, launch the game with MobileGlues or Zinc and change your Preferred Graphics Api to Vulkan.**
+- **Minecraft 26.3 and later start.** They need SDL 3, LWJGL 3.4 and preferably Vulkan. All of it is part of
+  the app, see [Natives/sdl3](Natives/sdl3/README.md). Older versions keep the libraries they had.
+- **Signing in with Microsoft no longer closes the app** if something goes wrong, and says what it was.
+- **Voice chat mods no longer close the app** if they cannot use the microphone. The launcher tells what is
+  missing: the setting in the launcher or the permission of iOS.
+- Hardware keyboards don't type every character twice in Minecraft 26.1 and 26.2 any more.
 
-This is a build of AngelAuraAmethyst iOS which has been customized to be able to launch Minecraft 26.x.x. This includes the snapshots. Do note that this is completely unofficial. Don't bother the Amethyst devs if something breaks. Instead, post an issue here and i'll look into it. Huge shoutout to @Ynnyny and @DuyAnh662 once again for helping with code and rendering stuff under the hood. Keyboard is now working thanks to @T1k-T1k and @DuyAnh662. @T1k-T1k also made compiling possible. Huge thanks to both of them. This build bundles a custom lwjgl version and Java 25. It also does not include slimmed versions. Builds are only published in Releases and not in Actions. Builds in Actions are never intended to be used until they become releases. Most older Minecraft versions that use Java 21 will launch with this by selecting Java 25 as the Java version. All versions that use Java 8 work without any special configuration. Versions that use Java 17 do not currently work. Instead, you can install normal Amethyst alongside this version because of different bundle identifiers.
+## Installing
 
-Compiling does work, and is supported, but is still not recommended. The build process now automatically uses the custom lwjgl.jar from the project root. The lwjgl.jar at the root is a modified version of lwjgl 3.3.3 that provides compatibility with lwjgl 3.4.1 API calls.
+Download the IPA from [Releases](../../releases) and sign it with the tool of your choice, for example
+Feather. The app needs JIT, for example from StikDebug. It has the same bundle identifier as before, so it
+replaces an installed version 2.1.3 and keeps worlds and accounts.
 
-Thanks to vibecodest for their source code!
+## Renderers
+
+Minecraft 26.3 and later use Vulkan if the renderer is set to Auto or MoltenVK, and OpenGL with every other
+one. If the device cannot do what the game wants from Vulkan, it goes on with OpenGL through MobileGlues.
+
+## Building
+
+On a Mac with Xcode 16, JDK 8 and `brew install make wget ldid`:
+
+```sh
+gmake package PLATFORM=2 SDKPATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+```
+
+Everything that gets downloaded for it is pinned by checksum. `tests/sdl3/run.py` plays the real game on Linux
+with the SDL driver, which also happens for every pull request.
+
 ## Third party components and their licenses
 - [Caciocavallo](https://github.com/PojavLauncherTeam/caciocavallo): [GNU GPLv2 License](https://github.com/PojavLauncherTeam/caciocavallo/blob/master/LICENSE).
 - [jsr305](https://code.google.com/p/jsr-305): [3-Clause BSD License](http://opensource.org/licenses/BSD-3-Clause).
@@ -26,9 +51,14 @@ Thanks to vibecodest for their source code!
 - [DBNumberedSlider](https://github.com/khanhduytran0/DBNumberedSlider): [Apache 2.0 License](https://github.com/immago/DBNumberedSlider/blob/master/LICENSE)
 - [fishhook](https://github.com/khanhduytran0/fishhook): [BSD-3 License](https://github.com/facebook/fishhook/blob/main/LICENSE).
 - [shaderc](https://github.com/khanhduytran0/shaderc) (used by Vulkan rendering mods): [Apache 2.0 License](https://github.com/google/shaderc/blob/main/LICENSE).
+- [SDL](https://github.com/libsdl-org/SDL), altered: [zlib License](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt).
+- [JNA](https://github.com/java-native-access/jna): [Apache 2.0 License](https://github.com/java-native-access/jna/blob/master/AL2.0) or LGPL 2.1.
+- [FreeType](https://freetype.org): [FreeType License](https://gitlab.freedesktop.org/freetype/freetype/-/blob/master/docs/FTL.TXT).
 - [NRFileManager](https://github.com/mozilla-mobile/firefox-ios/tree/b2f89ac40835c5988a1a3eb642982544e00f0f90/ThirdParty/NRFileManager): [MPL-2.0 License](https://www.mozilla.org/en-US/MPL/2.0)
 - [AltKit](https://github.com/rileytestut/AltKit)
 - [UnzipKit](https://github.com/abbeycode/UnzipKit): [BSD-2 License](https://github.com/abbeycode/UnzipKit/blob/master/LICENSE).
 - [DyldDeNeuralyzer](https://github.com/xpn/DyldDeNeuralyzer): bypasses Library Validation for loading external runtime
 - [LTW render](https://github.com/MojoLauncher/LTW.git): [LGPL-3.0 license](https://github.com/MojoLauncher/LTW/blob/master/LICENSE)
+- Thanks to @Ynnyny, @DuyAnh662, @T1k-T1k and vibecodest, who helped with version 2.1.3.
+- Ayan4k and Taylen27 showed in their forks that SDL 3 can work on iOS.
 - Thanks to [MCHeads](https://mc-heads.net) for providing Minecraft avatars.
