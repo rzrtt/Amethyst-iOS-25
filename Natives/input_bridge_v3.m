@@ -13,9 +13,12 @@
 
 #include <assert.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <libgen.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <time.h>
 
 #include "jni.h"
 #include "glfw_keycodes.h"
@@ -265,12 +268,92 @@ void handleFramebufferSizeJava(void* window, int w, int h) {
     (*runtimeJNIEnvPtr)->CallStaticVoidMethod(runtimeJNIEnvPtr, vmGlfwClass, method_internalWindowSizeChanged, (long)window, w, h);
 }
 
+// iOS does not let an app use the GPU in the background. Vulkan loses its device for good there and the game ends, so
+// it has to stand still. SDL_amethystvideo.c does the same for Minecraft 26.3 and later.
+
+// The game may still go this often through its main loop. It needs that to react to the Escape key of
+// CallbackBridge_pauseGameIfNeed, which stops the world.
+#define ROUNDS_BEFORE_PAUSE 4
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    BOOL inBackground, paused;
+} activity = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER};
+
+static uint8_t mouseButtonsDown;
+char getKeyModifiers(int key, int action);
+
+void CallbackBridge_setActive(BOOL active) {
+    if (isUsingSDL) {
+        SDLBridge_setActive(active);
+        return;
+    }
+    struct timespec end;
+    clock_gettime(CLOCK_REALTIME, &end);
+    end.tv_nsec += 500000000;
+    end.tv_sec += 1 + end.tv_nsec / 1000000000;
+    end.tv_nsec %= 1000000000;
+
+    pthread_mutex_lock(&activity.lock);
+    activity.inBackground = !active;
+    pthread_cond_broadcast(&activity.changed);
+    // Not for ever. The game may be busy loading, or wait for the main thread itself.
+    int result = 0;
+    while (!active && isInputReady && !activity.paused && result != ETIMEDOUT) {
+        result = pthread_cond_timedwait(&activity.changed, &activity.lock, &end);
+    }
+    BOOL paused = activity.paused;
+    pthread_mutex_unlock(&activity.lock);
+
+    if (active || !isInputReady) return;
+    if (paused) {
+        // The GPU has to have started with the last frame, iOS stops everything else
+        usleep(50000);
+    }
+    NSLog(@"[Input] The game %@ in the background", paused ? @"pauses" : @"does not pause");
+}
+
+// Nobody tells when a key is released in the background, for example Command after switching apps with it
+static void releaseEverything(void* window) {
+    for (int key = GLFW_KEY_SPACE; key < GLFW_KEY_LAST; key++) {
+        if (!keyDownBuffer[key - 31]) continue;
+        keyDownBuffer[key - 31] = 0;
+        int mods = getKeyModifiers(key, 0);
+        if (GLFW_invoke_Key) GLFW_invoke_Key(window, key, 0, 0, mods);
+    }
+    for (int button = 0; button < 8; button++) {
+        if (mouseButtonsDown & (1 << button) && GLFW_invoke_MouseButton) GLFW_invoke_MouseButton(window, button, 0, 0);
+    }
+    mouseButtonsDown = 0;
+}
+
+static void pauseInBackground(void* window) {
+    static int rounds;
+    BOOL hasPaused = NO;
+    pthread_mutex_lock(&activity.lock);
+    if (!activity.inBackground) {
+        rounds = 0;
+    } else if (++rounds >= ROUNDS_BEFORE_PAUSE) {
+        activity.paused = hasPaused = YES;
+        pthread_cond_broadcast(&activity.changed);
+        while (activity.inBackground) {
+            pthread_cond_wait(&activity.changed, &activity.lock);
+        }
+        activity.paused = NO;
+        rounds = 0;
+    }
+    pthread_mutex_unlock(&activity.lock);
+    if (hasPaused) releaseEverything(window);
+}
+
 void pojavPumpEvents(void* window) {
     static BOOL setInputReady = NO;
     if(!setInputReady) {
         setInputReady = YES;
         CallbackBridge_nativeSetInputReady(YES);
     }
+    pauseInBackground(window);
     //__android_log_print(ANDROID_LOG_INFO, "input_bridge_v3", "pojavPumpevents %d", eventCounter);
     size_t counter = atomic_load_explicit(&eventCounter, memory_order_acquire);
     if((cLastX != cursorX || cLastY != cursorY) && GLFW_invoke_CursorPos) {
@@ -600,6 +683,9 @@ void CallbackBridge_nativeSendMouseButton(int button, int action, int mods) {
         return;
     }
     if (isInputReady) {
+        if (button >= 0 && button < 8) {
+            mouseButtonsDown = action ? mouseButtonsDown | 1 << button : mouseButtonsDown & ~(1 << button);
+        }
         if (button == -1) {
         } else if (GLFW_invoke_MouseButton) {
             if (mods == 0) {

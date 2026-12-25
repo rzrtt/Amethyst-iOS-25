@@ -1,6 +1,5 @@
 #import "SceneDelegate.h"
 #import "ios_uikit_bridge.h"
-#import "sdl_bridge.h"
 #import "utils.h"
 #import "LauncherPreferences.h"
 #import "debug/DebugServer.h"
@@ -48,7 +47,7 @@ extern UIWindow *mainWindow;
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     // Called when the scene has moved from an inactive state to an active state.
     // Use this method to restart any tasks that were paused (or not yet started) when the scene was inactive.
-    SDLBridge_setActive(YES);
+    CallbackBridge_setActive(YES);
 }
 
 
@@ -69,7 +68,7 @@ extern UIWindow *mainWindow;
     // Use this method to save data, release shared resources, and store enough scene-specific state information
     // to restore the scene back to its current state.
     CallbackBridge_pauseGameIfNeed();
-    SDLBridge_setActive(NO);
+    CallbackBridge_setActive(NO);
 }
 
 @end
