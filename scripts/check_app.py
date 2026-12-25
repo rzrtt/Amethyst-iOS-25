@@ -11,7 +11,7 @@ import sys
 import zipfile
 
 LC_ID_DYLIB, LC_LOAD_DYLIB, LC_REEXPORT_DYLIB, LC_BUILD_VERSION = 0xd, 0xc, 0x8000001f, 0x32
-LC_LOAD_WEAK_DYLIB, LC_DYLD_INFO_ONLY, LC_DYLD_EXPORTS_TRIE = 0x80000018, 0x80000022, 0x80000033
+LC_LOAD_WEAK_DYLIB, LC_RPATH, LC_DYLD_INFO_ONLY, LC_DYLD_EXPORTS_TRIE = 0x80000018, 0x8000001c, 0x80000022, 0x80000033
 IOS = 2
 
 errors = []
@@ -23,7 +23,7 @@ def error(message):
 
 
 def read_macho(path):
-    """Platform, install name, dependencies and exported symbols of an arm64 Mach-O file, None for others"""
+    """Platform, install name, dependencies, search paths and exported symbols of an arm64 Mach-O file, None for others"""
     with open(path, 'rb') as file:
         data = file.read()
     if data[:4] == b'\xca\xfe\xba\xbe' and len(data) > 8 and struct.unpack('>I', data[4:8])[0] < 20:
@@ -35,17 +35,19 @@ def read_macho(path):
     if data[:4] != b'\xcf\xfa\xed\xfe':
         return None
 
-    result = {'platform': None, 'id': None, 'dependencies': [], 'exports': set()}
+    result = {'platform': None, 'id': None, 'dependencies': [], 'rpaths': [], 'exports': set()}
     position = 32
     for _ in range(struct.unpack('<I', data[16:20])[0]):
         command, size = struct.unpack('<2I', data[position:position + 8])
         if command == LC_BUILD_VERSION:
             result['platform'] = struct.unpack('<I', data[position + 8:position + 12])[0]
-        elif command in (LC_ID_DYLIB, LC_LOAD_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_WEAK_DYLIB):
+        elif command in (LC_ID_DYLIB, LC_LOAD_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_WEAK_DYLIB, LC_RPATH):
             start = position + struct.unpack('<I', data[position + 8:position + 12])[0]
             name = data[start:data.index(b'\0', start)].decode()
             if command == LC_ID_DYLIB:
                 result['id'] = name
+            elif command == LC_RPATH:
+                result['rpaths'].append(name)
             else:
                 result['dependencies'].append((name, command == LC_LOAD_WEAK_DYLIB))
         elif command in (LC_DYLD_INFO_ONLY, LC_DYLD_EXPORTS_TRIE):
@@ -82,7 +84,24 @@ def read_exports(trie):
     return names
 
 
+def is_found(file, library, directory, app, executable):
+    """Whether dyld finds @rpath/file, which a library in a directory needs"""
+    places = []
+    for owner, loader_path in ((library, directory), (executable, app)):
+        for rpath in owner['rpaths']:
+            if rpath.startswith('/usr/lib/'):  # part of the system, which does not have files for its libraries
+                if file.startswith('libswift'):
+                    return True
+            elif not rpath.startswith('/'):
+                places.append(rpath.replace('@loader_path', loader_path).replace('@executable_path', app))
+    # Java loads these itself before it needs them
+    if '/java_runtimes/' in directory.replace(os.sep, '/'):
+        places += [f'{directory}/server', f'{directory}/jli']
+    return any(os.path.exists(os.path.join(place, file)) for place in places)
+
+
 def main(app):
+    executable = read_macho(os.path.join(app, 'AngelAuraAmethyst'))
     install_names = {}
     count = 0
     for directory, _, files in os.walk(app):
@@ -106,9 +125,7 @@ def main(app):
                 if re.match(r'/System/.*/Versions/', dependency) and '/IOKit.framework/' not in dependency:
                     error(f'{relative} needs {dependency}, which is a path of macOS')
                 elif dependency.startswith('@rpath/') and not weak:
-                    file = dependency[len('@rpath/'):]
-                    places = [f'{app}/Frameworks', app, directory, f'{directory}/..', f'{directory}/server', f'{directory}/jli']
-                    if not any(os.path.exists(os.path.join(place, file)) for place in places):
+                    if not is_found(dependency[len('@rpath/'):], library, directory, app, executable):
                         error(f'{relative} needs {dependency}, which is missing')
     print(f'Checked {count} libraries')
 
