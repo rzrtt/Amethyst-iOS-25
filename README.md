@@ -9,11 +9,12 @@ report problems with it to them.
 
 - **Minecraft 26.3 and later start.** They need SDL 3, LWJGL 3.4 and preferably Vulkan. All of it is part of
   the app, see [Natives/sdl3](Natives/sdl3/README.md). Older versions keep the libraries they had.
-- **Signing in with Microsoft no longer closes the app** if something goes wrong, and says what it was.
+- **Signing in with Microsoft no longer closes the app,** neither after a passkey nor if something goes wrong. The
+  launcher then says what it was.
 - **Voice chat mods no longer close the app** if they cannot use the microphone. The launcher tells what is
   missing: the setting in the launcher or the permission of iOS.
 - Hardware keyboards don't type every character twice in Minecraft 26.1 and 26.2 any more.
-- Sodium draws blocks again in Minecraft 26.2 with MobileGlues, with a fix from MobileGlues 1.3.5.
+- Sodium draws blocks again in Minecraft 26.2 with MobileGlues.
 
 ## Installing
 
