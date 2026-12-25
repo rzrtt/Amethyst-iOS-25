@@ -25,7 +25,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
-      xcode: 27.2
+      xcode: latest
     scripts:
       - name: Get the app
         script: |
@@ -35,4 +35,7 @@ workflows:
       - name: Play
         script: python3 tests/simulator/run.py Payload/AngelAuraAmethyst.app build/simulator-test
     artifacts:
-      - build/simulator-test/*
+      - build/simulator-test/*.png
+      - build/simulator-test/*.txt
+      - build/simulator-test/*.log
+      - build/simulator-test/*.ips

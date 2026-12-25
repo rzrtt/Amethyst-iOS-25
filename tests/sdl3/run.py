@@ -173,8 +173,8 @@ class Game:
         self.press(KEY_CONTROL, KEY_V)
         self.press(KEY_CONTROL, KEY_V)
         self.press(KEY_ENTER)
-        self.wait(r'<Tester> Grüße €Grüße €', 20)
         self.wait(r'\[host\] relative mouse 1', 20)
+        self.wait(r'<Tester> Grüße €Grüße €', 20)
 
         self.send('resize 1000 700')
         time.sleep(5)
