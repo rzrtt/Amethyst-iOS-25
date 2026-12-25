@@ -45,7 +45,7 @@ first two run on Linux for every pull request:
 - `tests/sdl3/run.py`: Minecraft 26.4.1 with the SDL driver, with and without Fabric
 - `tests/mobileglues/run.py`: Minecraft 26.2 with MobileGlues, whose picture has to look like the one of a real
   OpenGL, with and without Sodium, Iris and a shader pack
-- `tests/simulator/run.py`: the finished app in the iPad simulator, up to the title screen of Minecraft 26.4.1
+- `tests/simulator/run.py`: the finished app in the iPad simulator, until Minecraft 26.4.1 has loaded
 
 ## Third party components and their licenses
 - [Caciocavallo](https://github.com/PojavLauncherTeam/caciocavallo): [GNU GPLv2 License](https://github.com/PojavLauncherTeam/caciocavallo/blob/master/LICENSE).

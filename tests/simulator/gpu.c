@@ -1,6 +1,9 @@
 // Takes the place of libMoltenVK.dylib in the simulator. Its GPU lacks some functions that every device since the A9 has and that the
 // game asks for: draws cannot start at another vertex or instance than the first. This library claims that they can and moves the
-// buffers instead. Only draws that get their numbers from a buffer are missing, which is most of the world.
+// buffers instead. Draws that get their numbers from a buffer are missing, which is most of the world.
+//
+// This is enough for the game to load and to run, but the screen stays black. Probably because the simulator only takes
+// buffers at multiples of 256 bytes (see mtlBufferAlignment in MoltenVK).
 //
 // On Linux it does the same with libvulkan.so.1, to try it with a GPU that can do everything.
 

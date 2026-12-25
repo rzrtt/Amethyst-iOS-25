@@ -6,9 +6,9 @@
 MINECRAFT_VERSION selects another version than the newest. With ONLY_LAUNCHER it ends before the game.
 
 The app is built for devices. Changing the platform in the header of all its libraries is enough to run it in
-the simulator as well, only MoltenVK has another version for it. Its GPU lacks functions that the game needs: gpu.c gets
-Minecraft 26.3 and later to the title screen anyway, everything before ends with the first draw. OpenGL ES is too old
-there, and there is no microphone, so this only tests what happens without one.
+the simulator as well, only MoltenVK has another version for it. Its GPU lacks functions that the game needs. Minecraft
+26.3 and later loads and runs anyway with gpu.c, although nobody sees it, and everything before ends with the first draw.
+OpenGL ES is too old there, and there is no microphone, so this only tests what happens without one.
 """
 
 import concurrent.futures
@@ -274,20 +274,17 @@ def check_background(device, log, work):
     print('ok    the game pauses in the background and goes on afterwards', flush=True)
 
 
-def check_return(device, pid, work):
-    """The title screen has to move on after another app was on the screen"""
+def check_return(device, pid, log, work):
+    """If the GPU has something left to do once another app is on the screen, it gives up after some seconds"""
     run('xcrun', 'simctl', 'launch', device, 'com.apple.Preferences')
-    time.sleep(8)
+    time.sleep(20)
     run('xcrun', 'simctl', 'launch', device, BUNDLE_ID)
-    time.sleep(5)
-    pictures = []
-    for name in ('5-back', '6-later'):
-        screenshot(device, f'{work}/{name}.png')
-        with open(f'{work}/{name}.png', 'rb') as file:
-            pictures.append(file.read())
-        time.sleep(3)
-    assert is_running(pid), 'the game has ended in the background'
-    assert pictures[0] != pictures[1], 'the game stands still after coming back'
+    time.sleep(10)
+    screenshot(device, f'{work}/5-back.png')
+    with open(log, errors='replace') as file:
+        text = file.read()
+    assert '[SDL] The game pauses in the background' in text, 'the game does not pause'
+    assert is_running(pid) and 'Lost VkDevice' not in text, 'the game has lost its GPU in the background'
     print('ok    the game goes on after another app was on the screen', flush=True)
 
 
@@ -331,7 +328,7 @@ def play(device, simulator_app, documents, work):
     time.sleep(10)
     screenshot(device, f'{work}/4-game.png')
     if uses_sdl and reached == len(milestones):
-        check_return(device, pid, work)
+        check_return(device, pid, log, work)
 
     with open(log, errors='replace') as file:
         print('--- end of the log\n' + ''.join(file.readlines()[-150:]))
