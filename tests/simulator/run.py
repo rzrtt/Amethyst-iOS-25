@@ -117,8 +117,10 @@ def main():
     runtimes = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'runtimes', '--json']))['runtimes']
     newest = max((runtime for runtime in runtimes if runtime['isAvailable'] and runtime.get('platform') == 'iOS'),
                  key=lambda runtime: [int(number) for number in runtime['version'].split('.')])
-    print(f"iOS {newest['version']}", flush=True)
-    device = run('xcrun', 'simctl', 'create', 'Amethyst', 'iPad Pro 13-inch (M4)', newest['identifier']).strip().splitlines()[-1]
+    model = [kind for kind in newest['supportedDeviceTypes'] if kind['name'].startswith('iPad Pro')][-1]
+    print(f"{model['name']}, iOS {newest['version']}", flush=True)
+    run('sudo', '-n', 'DevToolsSecurity', '-enable', check=False)
+    device = run('xcrun', 'simctl', 'create', 'Amethyst', model['identifier'], newest['identifier']).strip().splitlines()[-1]
     run('xcrun', 'simctl', 'boot', device)
     run('xcrun', 'simctl', 'bootstatus', device, '-b')
     run('xcrun', 'simctl', 'install', device, simulator_app)
