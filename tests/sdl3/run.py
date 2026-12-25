@@ -3,10 +3,12 @@
 Java libraries, agent and JVM options that the app uses. host.c takes the place of the launcher.
 
   usage: run.py vulkan|opengl WORK_DIR
+         run.py mobileglues WORK_DIR ANGLE_DIR libmobileglues.so
 
-Needs Java 25 in PATH, a C compiler, Mesa with llvmpipe and lavapipe, and the EGL and Vulkan headers. Logs and
-screenshots end up in WORK_DIR/<graphics>. The game runs offline with a made-up player name. If FABRIC_LOADER
-contains a version, the game starts with that mod loader and the MODS, which are links.
+Needs Java 25 in PATH, a C compiler, Mesa with llvmpipe and lavapipe, and the EGL and Vulkan headers. OpenGL comes
+from Mesa, or from MobileGlues as in tests/mobileglues. Logs and screenshots end up in WORK_DIR/<graphics>. The
+game runs offline with a made-up player name. If FABRIC_LOADER contains a version, the game starts with that mod
+loader and the MODS, which are links.
 """
 
 import glob
@@ -20,12 +22,13 @@ import time
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, 'tests'))
+sys.path[:0] = [os.path.join(ROOT, 'tests'), os.path.join(ROOT, 'tests', 'mobileglues')]
+import gles  # noqa: E402
 from minecraft import Game, add_fabric, arguments, download  # noqa: E402
 
 # SDL_scancode.h
 KEY_W, KEY_A, KEY_C, KEY_T, KEY_V, KEY_ENTER, KEY_ESCAPE, KEY_F2 = 26, 4, 6, 23, 25, 40, 41, 59
-KEY_CONTROL = 224
+KEY_CONTROL, KEY_F1 = 224, 58
 
 
 def prepare(work):
@@ -62,14 +65,18 @@ def prepare(work):
     with zipfile.ZipFile(jna) as jar, open(f'{work}/native/libjnidispatch.so', 'wb') as file:
         file.write(jar.read('com/sun/jna/linux-x86-64/libjnidispatch.so'))
     subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wno-unused-parameter', '-o', f'{work}/native/libhost.so',
-                    f'{ROOT}/tests/sdl3/host.c', '-lEGL', '-ldl', '-lpthread'], check=True)
+                    f'{ROOT}/tests/sdl3/host.c', '-ldl', '-lpthread'], check=True)
     return classpath, version
 
 
 class SDLGame(Game):
-    def __init__(self, work, graphics):
+    def __init__(self, work, graphics, angle=None, mobileglues=None):
         classpath, version = prepare(work)
         super().__init__(f'{work}/{graphics}', ['renderDistance:2', 'simulationDistance:5', 'maxFps:30'])
+        environment = {}
+        if mobileglues:
+            gles.prepare(f'{work}/native', os.path.abspath(angle))
+            environment = gles.environment(f'{work}/native', self.directory, os.path.abspath(mobileglues))
         # The options of JavaLauncher.m that matter here
         self.start([
             'java', '-Xmx2500M', '-XX:+UseParallelGC', '-XX:-UseCompressedClassPointers', '-XX:StackShadowPages=32',
@@ -79,7 +86,8 @@ class SDLGame(Game):
             f'-javaagent:{work}/agent.jar=', '-Damethyst.sdl=true', f'-Djava.library.path={work}/native',
             f'-Djna.boot.library.path={work}/native', '-Djna.nounpack=true', '-Dorg.lwjgl.system.allocator=system',
             '-Drenderpearl.vulkan.allowcpudevice=true',  # only here, lavapipe is one
-            *version['jvm'], '-cp', ':'.join(classpath), version['mainClass'], *arguments(work, version, self.directory)])
+            *version['jvm'], '-cp', ':'.join(classpath), version['mainClass'], *arguments(work, version, self.directory)],
+            environment)
 
     def type(self, text):
         self.send(*[f'text {character}' for character in text])
@@ -101,13 +109,14 @@ class SDLGame(Game):
                     actual = struct.unpack('>II', file.read(24)[16:24])
                 assert actual == size, f'{name} is {actual}, expected {size}'
                 print(f'ok    screenshot {name} {actual[0]}x{actual[1]}, {os.path.getsize(path)} bytes', flush=True)
-                return
+                return os.path.getsize(path)
             assert self.process.poll() is None, f'the game ended with {self.process.returncode}'
         raise AssertionError(f'no screenshot {name}')
 
-    def play(self, graphics):
-        for pattern in (r'\[host\] Vulkan surface' if graphics == 'vulkan' else r'\[host\] OpenGL ready',
-                        r'Using graphics backend ' + graphics, r'Created window using SDL video driver: amethyst'):
+    def open_world(self, graphics):
+        surface, backend = ('Vulkan surface', 'vulkan') if graphics == 'vulkan' else ('OpenGL ready', 'opengl')
+        for pattern in (r'\[host\] ' + surface, r'Using graphics backend ' + backend,
+                        r'Created window using SDL video driver: amethyst'):
             self.position = 0  # in any order
             self.wait('(?i)' + pattern, 120)
         self.wait(r'Created: \d+x\d+x\d+ minecraft:textures/atlas/blocks', 240)
@@ -117,6 +126,7 @@ class SDLGame(Game):
         # Without worlds, Singleplayer leads straight to the screen that creates one
         self.click(640, 296)
         time.sleep(4)
+        self.click(640, 324)  # Allow Commands
         self.screenshot('2-create-world', (1280, 720))
         self.click(482, 684)
         self.wait(r'Starting integrated minecraft server', 60)
@@ -126,8 +136,9 @@ class SDLGame(Game):
         self.screenshot('3-world', (1280, 720), 60)
 
         self.send(f'key {KEY_W} 1', *['relative 40 4'] * 10, f'key {KEY_W} 0')
-        self.screenshot('4-turned', (1280, 720))
+        self.screenshot('4-turned', (1280, 720), 60)
 
+    def use_everything(self):
         self.press(KEY_T)
         self.wait(r'\[host\] relative mouse 0', 20)
         time.sleep(1)
@@ -181,12 +192,34 @@ class SDLGame(Game):
         self.press(KEY_ENTER)
         self.wait(r'<Tester> caab', 20)
 
+    def look_from_above(self, size):
+        """There are blocks in most of the picture. Without them it takes about 20 KB"""
+        for command in ('/gamemode spectator', '/execute positioned over motion_blocking run tp @s ~ ~20 ~ 0 25'):
+            self.press(KEY_T)
+            self.wait(r'\[host\] relative mouse 0', 20)
+            time.sleep(1)
+            self.type(command)
+            self.press(KEY_ENTER)
+            self.wait(r'\[host\] relative mouse 1', 30)
+        self.wait(r'Teleported Tester to .*', 20)
+        self.press(KEY_F1)
+        time.sleep(10)
+        assert self.screenshot('7-from-above', size, 60) > 60000, 'there are no blocks'
+        errors = gles.errors(self.log_path)
+        assert not errors, '\n'.join(errors)
+
 
 def main():
     graphics, work = sys.argv[1], os.path.abspath(sys.argv[2])
-    game = SDLGame(work, graphics)
+    game = SDLGame(work, graphics, *sys.argv[3:])
     try:
-        game.play(graphics)
+        game.open_world(graphics)
+        if graphics == 'mobileglues':
+            # Too slow for the rest, and that has nothing to do with it
+            game.look_from_above((1280, 720))
+        else:
+            game.use_everything()
+            game.look_from_above((1000, 700))
         print('All good')
     except AssertionError as error:
         print(f'FAILED: {error}')

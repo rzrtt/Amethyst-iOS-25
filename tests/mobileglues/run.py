@@ -12,12 +12,10 @@ and MODS (links) select what to play. With SHADERPACK, a link as well, the same 
 Iris. Logs and pictures end up in WORK_DIR/rounds.
 """
 
-import json
 import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import time
 import urllib.parse
@@ -26,6 +24,7 @@ import zlib
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import gles  # noqa: E402
 from minecraft import Game, add_fabric, arguments, download, fetch  # noqa: E402
 
 # GLFW
@@ -33,23 +32,11 @@ KEY_T, KEY_ENTER, KEY_F1 = 84, 257, 290
 WIDTH, HEIGHT = 1280, 720
 WORLD = 'New World'
 
-# From the log of an iPad Pro with an M2
-MOBILEGLUES_CONFIG = {
-    'enableANGLE': 0, 'enableNoError': 0, 'enableExtGL43': 1, 'enableExtTimerQuery': 1, 'enableExtComputeShader': 0,
-    'enableExtDirectStateAccess': 0, 'maxGlslCacheSize': 32, 'multidrawMode': 0, 'angleDepthClearFixMode': 0,
-    'customGLVersion': 46, 'fsr1Setting': 0
-}
-
 SCENE = [
     '/gamerule advance_time false', '/gamerule advance_weather false', '/gamerule spawn_mobs false',
     '/time set noon', '/weather clear', '/kill @e[type=!player]', '/gamemode spectator',
     '/execute positioned over motion_blocking run tp @s ~ ~20 ~ 0 25'
 ]
-
-
-def compile_library(source, output, *options):
-    subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wno-unused-parameter', '-o', output, f'{HERE}/{source}',
-                    '-Wl,--no-as-needed', *options, '-ldl', '-lpthread'], check=True)
 
 
 def prepare(work, angle):
@@ -63,22 +50,13 @@ def prepare(work, angle):
 
     native = f'{work}/native'
     shutil.rmtree(native, ignore_errors=True)
-    os.makedirs(f'{native}/gles')
+    os.makedirs(native)
     jar = next(path for path in classpath if re.search(r'/lwjgl-glfw-[^/]*-natives-linux\.jar$', path))
     with zipfile.ZipFile(jar) as archive, open(f'{native}/libglfw.so.3', 'wb') as file:
         file.write(archive.read('linux/x64/org/lwjgl/glfw/libglfw.so'))
-    compile_library('window.c', f'{native}/libwindow.so', f'-L{native}', '-l:libglfw.so.3', f'-Wl,-rpath,{native}')
+    gles.compile_library('window.c', f'{native}/libwindow.so', f'-L{native}', '-l:libglfw.so.3', f'-Wl,-rpath,{native}')
 
-    # MobileGlues looks for libEGL.so and has to find gles.c, so the one of ANGLE gets another name
-    shutil.copytree(angle, f'{native}/angle')
-    with open(f'{native}/angle/libEGL.so', 'rb') as file:
-        library = file.read()
-    assert library.count(b'\0libEGL.so\0') == 1
-    with open(f'{native}/angle/libAGL.so', 'wb') as file:
-        file.write(library.replace(b'\0libEGL.so\0', b'\0libAGL.so\0'))
-    compile_library('gles.c', f'{native}/gles/libEGL.so', f'-L{native}/angle', '-l:libAGL.so', '-l:libGLESv2.so',
-                    f'-Wl,-rpath,{native}/angle')
-    os.symlink('libEGL.so', f'{native}/gles/libGLESv3.so')
+    gles.prepare(native, angle)
     return classpath, version
 
 
@@ -94,12 +72,7 @@ class Round(Game):
                    f'-Dorg.lwjgl.glfw.libname={native}/libwindow.so', *version['jvm']]
         if library:
             command.append(f'-Dorg.lwjgl.opengl.libname={library}')
-            environment.update(MOBILEGLUES=library, EGL_LIBRARY=f'{native}/gles/libEGL.so',
-                               LD_LIBRARY_PATH=f'{native}/gles', MG_DIR_PATH=f'{self.directory}/MG',
-                               ANGLE_FEATURE_OVERRIDES_DISABLED='provokingVertex')
-            os.mkdir(f'{self.directory}/MG')
-            with open(f'{self.directory}/MG/config.json', 'w') as file:
-                json.dump(MOBILEGLUES_CONFIG, file)
+            environment.update(gles.environment(native, self.directory, library))
         command += ['-cp', ':'.join(classpath), version['mainClass'], *arguments(work, version, self.directory),
                     '--width', str(WIDTH), '--height', str(HEIGHT)]
         if shaderpack:
@@ -170,11 +143,6 @@ class Round(Game):
         time.sleep(3)
         self.process.kill()
 
-    def errors(self):
-        """Except GL_INVALID_ENUM, the game tries a few things that OpenGL ES does not have"""
-        with open(self.log_path, errors='replace') as log:
-            return re.findall(r'^\[ANGLE\] error (?!0x500).*|.*Failed to create shader rendering pipeline.*', log.read(), re.MULTILINE)
-
 
 def tiles(pixels, size=20):
     """The average colour of every square"""
@@ -217,7 +185,7 @@ def main():
                 game.wait(r'Tester joined the game', 240)
                 share = difference(expected, game.view(seconds))
                 game.process.kill()
-                errors = game.errors()
+                errors = gles.errors(game.log_path)
                 print(f'{share:.1%} of the picture differ', *errors, sep='\n', flush=True)
                 good &= share < limit and not errors
     except AssertionError as error:

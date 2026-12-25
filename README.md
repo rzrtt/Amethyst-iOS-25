@@ -42,7 +42,7 @@ gmake package PLATFORM=2 SDKPATH="$(xcrun --sdk iphoneos --show-sdk-path)"
 Everything that gets downloaded for it is pinned by checksum. Three tests play the real game without a device. The
 first two run on Linux for every pull request:
 
-- `tests/sdl3/run.py`: Minecraft 26.4.1 with the SDL driver, with and without Fabric
+- `tests/sdl3/run.py`: Minecraft 26.4.1 with the SDL driver, with and without Fabric, and with MobileGlues
 - `tests/mobileglues/run.py`: Minecraft 26.2 with MobileGlues, whose picture has to look like the one of a real
   OpenGL, with and without Sodium, Iris and a shader pack
 - `tests/simulator/run.py`: the finished app in the iPad simulator, until Minecraft 26.4.1 has loaded

@@ -61,32 +61,42 @@ static int showMessageBox(const char *title, const char *message, const char *co
     return 0;
 }
 
+// OpenGL comes from Mesa, or from MobileGlues if MOBILEGLUES contains its path, see tests/mobileglues/gles.py
+static void *egl, *mobileglues;
+
+#define EGL(name) ((__typeof__(&name))dlsym(egl, #name))
+
 static EGLDisplay display;
 static EGLConfig config;
 static EGLSurface surface;
 
 static bool glLoad(void) {
     if (display) return true;
-    display = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
+    const char *path = getenv("MOBILEGLUES");
+    // Before there is a context, because MobileGlues makes one of its own and shuts EGL down afterwards
+    if (path && !(mobileglues = dlopen(path, RTLD_NOW | RTLD_GLOBAL))) LOG("%s", dlerror());
+    egl = dlopen(path ? getenv("EGL_LIBRARY") : "libEGL.so.1", RTLD_NOW);
+    display = path ? EGL(eglGetDisplay)(EGL_DEFAULT_DISPLAY)
+                   : EGL(eglGetPlatformDisplay)(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
     const EGLint attributes[] = {
-        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, path ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_BIT,
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_NONE
     };
     EGLint count = 0;
-    bool ready = eglInitialize(display, NULL, NULL) && eglBindAPI(EGL_OPENGL_API) &&
-        eglChooseConfig(display, attributes, &config, 1, &count) && count > 0;
+    bool ready = EGL(eglInitialize)(display, NULL, NULL) && EGL(eglBindAPI)(path ? EGL_OPENGL_ES_API : EGL_OPENGL_API) &&
+        EGL(eglChooseConfig)(display, attributes, &config, 1, &count) && count > 0;
     const EGLint size[] = {EGL_WIDTH, 2048, EGL_HEIGHT, 2048, EGL_NONE};
-    if (ready) surface = eglCreatePbufferSurface(display, config, size);
+    if (ready) surface = EGL(eglCreatePbufferSurface)(display, config, size);
     LOG("OpenGL %s", surface ? "ready" : "not available");
     return surface;
 }
 
 static void *glGetProcAddress(const char *name) {
-    return (void *)eglGetProcAddress(name);
+    return mobileglues ? dlsym(mobileglues, name) : (void *)EGL(eglGetProcAddress)(name);
 }
 
 static bool glMakeCurrent(void *context) {
-    return eglMakeCurrent(display, context ? surface : EGL_NO_SURFACE, context ? surface : EGL_NO_SURFACE, context);
+    return EGL(eglMakeCurrent)(display, context ? surface : EGL_NO_SURFACE, context ? surface : EGL_NO_SURFACE, context);
 }
 
 static void *glCreateContext(void *share) {
@@ -94,13 +104,14 @@ static void *glCreateContext(void *share) {
         EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3,
         EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE
     };
-    EGLContext context = eglCreateContext(display, config, share, attributes);
+    const EGLint es[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
+    EGLContext context = EGL(eglCreateContext)(display, config, share, mobileglues ? es : attributes);
     if (context) glMakeCurrent(context);
     return context;
 }
 
 static void glDestroyContext(void *context) {
-    eglDestroyContext(display, context);
+    EGL(eglDestroyContext)(display, context);
 }
 
 static void glSetSwapInterval(int interval) {
@@ -108,7 +119,7 @@ static void glSetSwapInterval(int interval) {
 }
 
 static void glSwapBuffers(void) {
-    eglSwapBuffers(display, surface);
+    EGL(eglSwapBuffers)(display, surface);
 }
 
 static const char *vulkanLibraryPath(void) {
