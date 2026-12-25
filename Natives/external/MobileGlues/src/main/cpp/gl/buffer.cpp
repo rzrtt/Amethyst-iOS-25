@@ -21,6 +21,10 @@ static std::vector<char> g_gen_array_exists;
 static std::vector<GLuint> g_free_array_ids;
 
 static std::vector<size_t> g_buffer_datasize;
+// A new number each time the content of a buffer changes, so that glTexBuffer knows whether a texture already has it
+static std::vector<uint64_t> g_buffer_versions;
+static uint64_t g_last_buffer_version = 0;
+static const uint64_t WRITTEN_BY_GPU = UINT64_MAX;
 
 static std::vector<GLuint> g_element_array_buffer_per_vao;
 
@@ -46,6 +50,7 @@ static inline int ensure_buffer_capacity(GLuint id) {
         g_gen_buffers.resize(id + 1, 0);
         g_gen_buffer_exists.resize(id + 1, 0);
         if (g_buffer_datasize.size() <= (size_t)id) g_buffer_datasize.resize(id + 1, 0);
+        if (g_buffer_versions.size() <= (size_t)id) g_buffer_versions.resize(id + 1, 0);
     }
     return 0;
 }
@@ -67,6 +72,7 @@ GLuint gen_buffer() {
         g_gen_buffers[id] = 0;
         g_gen_buffer_exists[id] = 1;
         g_buffer_datasize[id] = 0;
+        g_buffer_versions[id] = ++g_last_buffer_version;
         if (id > (GLuint)maxBufferId) maxBufferId = id;
         return id;
     }
@@ -75,6 +81,7 @@ GLuint gen_buffer() {
     g_gen_buffers[maxBufferId] = 0;
     g_gen_buffer_exists[maxBufferId] = 1;
     g_buffer_datasize[maxBufferId] = 0;
+    g_buffer_versions[maxBufferId] = ++g_last_buffer_version;
     return (GLuint)maxBufferId;
 }
 
@@ -161,6 +168,20 @@ static inline int binding_target_to_index(GLenum target) {
 void set_bound_buffer_by_target(GLenum target, GLuint buffer) {
     int idx = binding_target_to_index(target);
     if (idx >= 0) g_bound_buffers_arr[idx] = buffer;
+}
+
+static void buffer_changed(GLenum target) {
+    int idx = binding_target_to_index(target);
+    GLuint buffer = target == GL_ELEMENT_ARRAY_BUFFER ? get_ibo_by_vao(find_bound_array())
+                                                      : (idx >= 0 ? g_bound_buffers_arr[idx] : 0);
+    if (buffer < g_buffer_versions.size() && g_buffer_versions[buffer] != WRITTEN_BY_GPU) {
+        g_buffer_versions[buffer] = ++g_last_buffer_version;
+    }
+}
+
+// Nobody tells when a shader writes into a buffer
+static void buffer_bound_to_index(GLenum target, GLuint buffer) {
+    if (target != GL_UNIFORM_BUFFER && buffer < g_buffer_versions.size()) g_buffer_versions[buffer] = WRITTEN_BY_GPU;
 }
 
 GLuint find_bound_buffer(GLenum key) {
@@ -397,6 +418,7 @@ void glBindBufferRange(GLenum target, GLuint index, GLuint buffer, GLintptr offs
         CHECK_GL_ERROR
     }
     GLES.glBindBufferRange(target, index, real_buffer, offset, size);
+    buffer_bound_to_index(target, buffer);
     if (target == GL_ATOMIC_COUNTER_BUFFER) {
         if (g_buffer_map_atomic_buffer_info.empty()) {
             g_buffer_map_atomic_buffer_info.resize(GL_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS, {});
@@ -422,6 +444,7 @@ void glBindBufferBase(GLenum target, GLuint index, GLuint buffer) {
         CHECK_GL_ERROR
     }
     GLES.glBindBufferBase(target, index, real_buffer);
+    buffer_bound_to_index(target, buffer);
     if (target == GL_SHADER_STORAGE_BUFFER) {
         if (g_buffer_map_ssbo_id.empty()) {
             g_buffer_map_ssbo_id.resize(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, 0);
@@ -570,21 +593,23 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
     if (hardware->emulate_texture_buffer) {
         LOG_D("Emulating glTexBuffer");
 
-        GLint boundTexture = 0;
+        // Minecraft and Sodium call this for every pass, but their buffers rarely change
+        auto tex = mgGetTexObjectByTarget(target);
+        const uint64_t version = buffer < g_buffer_versions.size() ? g_buffer_versions[buffer] : WRITTEN_BY_GPU;
+        if (!tex || !tex->texture) {
+            LOG_D("No texture bound to GL_TEXTURE_BUFFER, skipping emulation.");
+            return;
+        }
+        if (version != WRITTEN_BY_GPU && tex->buffer_version == version && tex->buffer_format == internalformat) return;
+        tex->buffer_version = version;
+        tex->buffer_format = internalformat;
+
         GLint prev_pixel_buffer_binding = 0;
 
         GLES.glActiveTexture(GL_TEXTURE0 + hardware->buffer_texture_unit);
 
-        GLES.glGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTexture);
-        LOG_D("Current GL_TEXTURE_BINDING_BUFFER = %d", boundTexture);
         GLES.glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &prev_pixel_buffer_binding);
         LOG_D("Previous GL_PIXEL_UNPACK_BUFFER_BINDING = %d", prev_pixel_buffer_binding);
-
-        if (!boundTexture) {
-            LOG_D("No texture bound to GL_TEXTURE_BUFFER, skipping emulation.");
-            GLES.glActiveTexture(GL_TEXTURE0 + gl_state->current_tex_unit);
-            return;
-        }
 
         GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, real_buffer);
         LOG_D("Bound GL_PIXEL_UNPACK_BUFFER to buffer %u", real_buffer);
@@ -595,8 +620,8 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
 
         GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 
-        GLES.glBindTexture(GL_TEXTURE_2D, boundTexture);
-        LOG_D("Binding texture %u to GL_TEXTURE_2D", boundTexture);
+        GLES.glBindTexture(GL_TEXTURE_2D, tex->texture);
+        LOG_D("Binding texture %u to GL_TEXTURE_2D", tex->texture);
 
         const GLuint MAX_WIDTH = 8192;
         GLuint pixelSize = get_internal_format_size(internalformat);
@@ -616,9 +641,8 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
         GLES.glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &prev_skip_pixels);
         GLES.glGetIntegerv(GL_UNPACK_SKIP_ROWS, &prev_skip_rows);
 
-        // why do these 2 params not work
-        // GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        // GLES.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
+        GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        GLES.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         GLES.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
         GLES.glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
 
@@ -627,16 +651,21 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
         GLenum format = GL_RGBA_INTEGER, type = GL_BYTE;
         internal_convert(&internalformat, &type, &format);
 
-        // TODO: Optimize the glTexImage2D call
-        GLES.glTexImage2D(GL_TEXTURE_2D, 0, internalformat, width, height, 0, format, type, nullptr);
+        if (tex->internal_format != internalformat || tex->width != (GLsizei)width || tex->height != (GLsizei)height) {
+            GLES.glTexImage2D(GL_TEXTURE_2D, 0, internalformat, width, height, 0, format, type, nullptr);
+        }
 
         GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, real_buffer);
 
-        for (GLuint row = 0; row < height; ++row) {
-            void* offset = (void*)(row * width * pixelSize);
-            // The buffer can end within the last row, reading any further is an error
-            GLsizei texels = std::min(width, numElements - row * width);
-            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, row, texels, 1, format, type, offset);
+        // The buffer can end within the last row, reading any further is an error
+        const GLuint fullRows = width ? numElements / width : 0;
+        const GLuint rest = numElements - fullRows * width;
+        if (fullRows) {
+            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, fullRows, format, type, nullptr);
+        }
+        if (rest) {
+            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, fullRows, rest, 1, format, type,
+                                 (void*)(uintptr_t)(fullRows * width * pixelSize));
         }
 
         GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, prev_alignment);
@@ -644,7 +673,6 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
         GLES.glPixelStorei(GL_UNPACK_SKIP_PIXELS, prev_skip_pixels);
         GLES.glPixelStorei(GL_UNPACK_SKIP_ROWS, prev_skip_rows);
 
-        auto tex = mgGetTexObjectByTarget(target);
         tex->target = ConvertGLEnumToTextureTarget(target);
         tex->internal_format = internalformat;
         tex->width = width;
@@ -704,6 +732,60 @@ void glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage
           glEnumToString(usage))
     GLES.glBufferData(target, size, data, usage);
     set_buffer_data_size(find_bound_buffer(target), size);
+    buffer_changed(target);
+    CHECK_GL_ERROR
+}
+
+// ANGLE does not touch a buffer that the GPU still uses. It takes a new one of the same size and copies all the rest into it,
+// for every single call. The chunks of Sodium are in buffers with up to 256 MB and each new chunk is a call, so the game
+// stuttered while it loaded them. With a small buffer in between the GPU only copies what is new.
+static bool upload_through_staging_buffer(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
+    const GLsizeiptr STAGING_SIZE = 4 * 1024 * 1024, SMALL_BUFFER = 64 * 1024;
+    static GLuint staging = 0;
+    static GLsizeiptr position = STAGING_SIZE;
+
+    if (!hardware->is_angle || !data || size <= 0 || size > STAGING_SIZE) return false;
+    GLint buffer_size = 0;
+    GLES.glGetBufferParameteriv(target, GL_BUFFER_SIZE, &buffer_size);
+    if (buffer_size < SMALL_BUFFER || size > buffer_size / 2 || offset < 0 || offset + size > buffer_size) return false;
+
+    const bool read_is_target = target == GL_COPY_READ_BUFFER;
+    const GLenum source = read_is_target ? GL_COPY_WRITE_BUFFER : GL_COPY_READ_BUFFER;
+    GLint previous = 0;
+    GLES.glGetIntegerv(read_is_target ? GL_COPY_WRITE_BUFFER_BINDING : GL_COPY_READ_BUFFER_BINDING, &previous);
+    if (!staging) GLES.glGenBuffers(1, &staging);
+    GLES.glBindBuffer(source, staging);
+    if (position + size > STAGING_SIZE) {
+        // Starts with new memory, the GPU still copies from the old one
+        GLES.glBufferData(source, STAGING_SIZE, nullptr, GL_STREAM_DRAW);
+        position = 0;
+    }
+    // Nothing uses this part yet, so there is no need to wait for the GPU
+    void* memory = GLES.glMapBufferRange(source, position, size,
+                                         GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+    if (memory) {
+        memcpy(memory, data, size);
+        GLES.glUnmapBuffer(source);
+        GLES.glCopyBufferSubData(source, target, position, offset, size);
+        position += (size + 15) & ~(GLsizeiptr)15;
+    }
+    GLES.glBindBuffer(source, previous);
+    return memory != nullptr;
+}
+
+void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
+    LOG()
+    LOG_D("glBufferSubData, target = %s, offset = %p, size = %zi", glEnumToString(target), (void*)offset, size)
+    if (!upload_through_staging_buffer(target, offset, size, data)) GLES.glBufferSubData(target, offset, size, data);
+    buffer_changed(target);
+    CHECK_GL_ERROR
+}
+
+void glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintptr readOffset, GLintptr writeOffset,
+                         GLsizeiptr size) {
+    LOG()
+    GLES.glCopyBufferSubData(readTarget, writeTarget, readOffset, writeOffset, size);
+    buffer_changed(writeTarget);
     CHECK_GL_ERROR
 }
 
@@ -764,6 +846,7 @@ void* glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitf
 GLboolean glUnmapBuffer(GLenum target) {
     LOG()
     LOG_D("%s(%s)", __func__, glEnumToString(target));
+    buffer_changed(target);
     if (g_gles_caps.GL_OES_mapbuffer) return GLES.glUnmapBuffer(target);
 
     GLboolean result = GLES.glUnmapBuffer(target);
@@ -778,6 +861,7 @@ void glBufferStorage(GLenum target, GLsizeiptr size, const void* data, GLbitfiel
             (flags & GL_DYNAMIC_STORAGE_BIT) != 0))
             flags |= (GL_MAP_WRITE_BIT | GL_MAP_COHERENT_BIT | GL_MAP_PERSISTENT_BIT);
         GLES.glBufferStorageEXT(target, size, data, flags);
+        buffer_changed(target);
     }
     CHECK_GL_ERROR
 }

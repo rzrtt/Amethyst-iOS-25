@@ -130,6 +130,8 @@ public:
   GLsizei width;
   GLsizei height;
   GLsizei depth;
+  GLenum buffer_format; // of the buffer that is in here, see glTexBuffer
+  uint64_t buffer_version;
 };
 
 TextureObject* mgGetTexObjectByTarget(GLenum target);

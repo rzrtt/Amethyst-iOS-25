@@ -134,6 +134,7 @@ extern "C"
 
 #define STUB_FUNCTION_END_NO_RETURN(type, name, ...)                                                                   \
     LOG_W("Stub function: %s @ %s(...)", RENDERERNAME, __FUNCTION__);                                                  \
+    return (type)0;                                                                                                    \
     }
 
     struct gles_caps_t {
