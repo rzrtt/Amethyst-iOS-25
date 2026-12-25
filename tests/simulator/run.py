@@ -6,8 +6,9 @@
 MINECRAFT_VERSION selects another version than the newest.
 
 The app is built for devices. Changing the platform in the header of all its libraries is enough to run it in
-the simulator as well, only MoltenVK has another version for it. Not every Mac lets the simulator use a
-microphone, so this only tests what happens without one.
+the simulator as well, only MoltenVK has another version for it. This ends where the game chooses the graphics:
+the GPU of the simulator lacks drawIndirectFirstInstance for Vulkan, and its OpenGL ES is too old. A microphone
+is not available there either, so this only tests what happens without one.
 """
 
 import concurrent.futures
@@ -33,7 +34,6 @@ BUNDLE_ID = 'org.catsruledogs.amethyst'
 MOLTENVK = ('https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar',
             '562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276')
 PLAYER = 'Tester'
-GLFW_KEY_F2 = 291
 
 
 def run(*command, check=True):
@@ -227,11 +227,13 @@ def play(device, simulator_app, documents, work):
 
     with open(f'{game}/versions/{VERSION}/{VERSION}.json') as file:
         uses_sdl = 'lwjgl-sdl' in file.read()
-    milestones = ['Calling JLI_Launch', f'Launching Minecraft {re.escape(VERSION)}', 'Setting user: ',
-                  'Created window using SDL video driver: amethyst' if uses_sdl else r'Backend library: LWJGL version 3\.3',
-                  r'Created: \d+x\d+x\d+ minecraft:textures/atlas/blocks']
+    milestones = ['Calling JLI_Launch', f'Launching Minecraft {re.escape(VERSION)}', 'Setting user: ']
+    if uses_sdl:
+        milestones += ['SDL revision: ', r'Device \[.*simulator GPU\] does not support|Created window using SDL video driver: amethyst']
+    else:
+        milestones += [r'Backend library: LWJGL version 3\.3']
     reached = 0
-    end = time.time() + 420
+    end = time.time() + 300
     while time.time() < end and reached < len(milestones):
         time.sleep(3)
         with open(log, errors='replace') as file:
@@ -242,12 +244,8 @@ def play(device, simulator_app, documents, work):
         if not is_running(pid):
             print('The app has ended')
             break
-    time.sleep(15)
+    time.sleep(10)
     screenshot(device, f'{work}/3-game.png')
-    if reached == len(milestones):
-        debug(pid, f'(void)CallbackBridge_nativeSendKey({GLFW_KEY_F2}, 0, 1, 0)', f'(void)CallbackBridge_nativeSendKey({GLFW_KEY_F2}, 0, 0, 0)')
-        time.sleep(8)
-    screenshot(device, f'{work}/4-game.png')
 
     with open(log, errors='replace') as file:
         print('--- end of the log\n' + ''.join(file.readlines()[-150:]))
