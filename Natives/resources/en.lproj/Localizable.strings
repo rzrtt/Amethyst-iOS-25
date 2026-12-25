@@ -120,6 +120,10 @@
 "login.msa.error.xsts.krverify" = "Your account needs to be verified by your parents before you can continue.\nError code: 2148916236 or 2148916237.";
 "login.msa.error.xsts.underage" = "Your account needs to be linked to a parent account before you can continue.\nError code: 2148916238";
 
+"login.msa.error.xsts.unknown" = "Xbox Live declined this account.\nError code: %@";
+"login.msa.error.response" = "The server sent an unexpected answer. Please try again in a few minutes.\nStep: %@";
+"login.msa.error.unknown" = "Signing in failed for an unknown reason. Please try again.";
+
 "login.msa.progress.acquireAccessToken" = "(1/5) Acquiring the Access token";
 "login.msa.progress.acquireXBLToken" = "(2/5) Acquiring the Xbox Live token";
 "login.msa.progress.acquireXSTS" = "Acquiring XSTS";

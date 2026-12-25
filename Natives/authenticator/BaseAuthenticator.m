@@ -1,4 +1,5 @@
 #import <Security/Security.h>
+#import "AFNetworking.h"
 #import "BaseAuthenticator.h"
 #import "../LauncherPreferences.h"
 #import "../ios_uikit_bridge.h"
@@ -34,6 +35,32 @@ static BaseAuthenticator *current = nil;
     } else { 
         return [[MicrosoftAuthenticator alloc] initWithData:authData];
     }
+}
+
++ (NSString *)localizedMessageForStatus:(id)status {
+    if ([status isKindOfClass:NSString.class] && [status length] > 0) {
+        return status;
+    }
+    if (![status isKindOfClass:NSError.class]) {
+        return localize(@"login.msa.error.unknown", nil);
+    }
+
+    NSError *error = status;
+    NSString *message = error.localizedDescription ?: localize(@"login.msa.error.unknown", nil);
+
+    // The services usually explain in the response body what went wrong. The body can just as well
+    // be missing, empty or an HTML page, so only pick known fields out of it.
+    NSData *body = error.userInfo[AFNetworkingOperationFailingURLResponseDataErrorKey];
+    id json = body.length > 0 ? [NSJSONSerialization JSONObjectWithData:body options:kNilOptions error:nil] : nil;
+    if ([json isKindOfClass:NSDictionary.class]) {
+        for (NSString *key in @[@"error_description", @"errorMessage", @"Message", @"error"]) {
+            NSString *detail = json[key];
+            if ([detail isKindOfClass:NSString.class] && detail.length > 0) {
+                return [NSString stringWithFormat:@"%@\n\n%@", message, detail];
+            }
+        }
+    }
+    return message;
 }
 
 - (id)initWithData:(NSMutableDictionary *)data {

@@ -105,6 +105,10 @@
 "login.msa.error.xsts.krverify" = "Dein Konto muss von deinen Eltern verifiziert werden bevor du fortfährst.\nFehlercode: 2148916236 oder 2148916237.";
 "login.msa.error.xsts.underage" = "Dein Konto muss mit einem Eltern-Konto verknüpft werden.\nFehlercode: 2148916238";
 
+"login.msa.error.xsts.unknown" = "Xbox Live hat dieses Konto abgelehnt.\nFehlercode: %@";
+"login.msa.error.response" = "Der Server hat unerwartet geantwortet. Bitte versuche es in ein paar Minuten noch einmal.\nSchritt: %@";
+"login.msa.error.unknown" = "Die Anmeldung ist aus unbekanntem Grund fehlgeschlagen. Bitte versuche es noch einmal.";
+
 "login.msa.progress.acquireAccessToken" = "(1/5) Erhalte Zugangs-Token";
 "login.msa.progress.acquireXBLToken" = "(2/5) Erhalte Xbox-Live-Token";
 "login.msa.progress.acquireXSTS" = "Erhalte XSTS";
