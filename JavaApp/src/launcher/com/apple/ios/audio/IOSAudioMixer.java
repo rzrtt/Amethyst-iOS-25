@@ -60,13 +60,25 @@ public class IOSAudioMixer implements Mixer {
         return new Line.Info[0];
     }
 
+    /**
+     * Only true while the microphone can be used. Simple Voice Chat checks this every second and opens
+     * the microphone by itself once it shows up, for example after it was turned on in the settings.
+     */
     @Override
     public boolean isLineSupported(Line.Info info) {
         if (info instanceof DataLine.Info) {
             Class<?> lineClass = ((DataLine.Info) info).getLineClass();
-            return lineClass == TargetDataLine.class || lineClass == Line.class;
+            return (lineClass == TargetDataLine.class || lineClass == Line.class) && isMicrophoneAvailable();
         }
         return false;
+    }
+
+    private static boolean isMicrophoneAvailable() {
+        try {
+            return NativeAudioCapture.isAvailable();
+        } catch (LinkageError e) {
+            return false;
+        }
     }
 
     @Override

@@ -284,6 +284,12 @@
 "preference.title.microphone_source-front" = "Front microphone";
 "preference.title.microphone_source-bottom" = "Bottom microphone";
 "preference.title.microphone_source-back" = "Back microphone";
+"microphone.disabled.title" = "Turn on the microphone?";
+"microphone.disabled.message" = "A mod wants to use the microphone, but microphone input is turned off in the launcher. You can also change this later in the video and audio settings.";
+"microphone.disabled.enable" = "Turn on";
+"microphone.disabled.ignore" = "Don't ask again";
+"microphone.denied.title" = "No access to the microphone";
+"microphone.denied.message" = "iOS does not allow Amethyst to use the microphone. You can change this in the Settings app. iOS closes Amethyst when you do that, so leave your world first.";
 "preference.title.default_gamepad_ctrl" = "Controller configuration";
 "preference.title.hardware_hide" = "Hide controls when hardware is connected";
 "preference.detail.hardware_hide" = "Enable the behaviour of automatically disabling the on-screen control overlay when a mouse or game controller is connected.";

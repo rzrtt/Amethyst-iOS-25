@@ -118,7 +118,8 @@
             @"local_warn": @YES,
             @"mem_warn": @YES,
             @"auto_ram_warn": @YES,
-            @"limited_ram_warn": @YES
+            @"limited_ram_warn": @YES,
+            @"microphone_warn": @YES
         }.mutableCopy;
         // TODO: isolate this or add account picker into profile editor(?)
         defaults[@"internal"][@"selected_account"] = @"";
