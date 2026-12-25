@@ -574,6 +574,35 @@ bool process_non_opaque_atomic_to_ssbo(std::string& source) {
     return true;
 }
 
+// Buffers become textures here, so an index into them becomes a position. The index can contain calls and
+// parentheses itself, like in Sodium: texelFetch(u_SectionTimeInfo, int((u_RegionID * 256u) + uint(chunkId)))
+static void rewrite_buffer_fetches(std::string& source) {
+    const std::string name = "texelFetch";
+    for (size_t pos = 0; (pos = source.find(name, pos)) != std::string::npos; pos += name.length()) {
+        size_t open = source.find_first_not_of(" \t\r\n", pos + name.length());
+        if (open == std::string::npos || source[open] != '(') continue;
+
+        size_t comma = std::string::npos, end = open;
+        int depth = 0, arguments = 1;
+        for (; end < source.length(); end++) {
+            if (source[end] == '(') {
+                depth++;
+            } else if (source[end] == ')' && --depth == 0) {
+                break;
+            } else if (source[end] == ',' && depth == 1) {
+                if (arguments++ == 1) comma = end;
+            }
+        }
+        // All other textures have a third argument
+        if (end == source.length() || arguments != 2) continue;
+
+        std::string sampler = source.substr(open + 1, comma - open - 1);
+        std::string index = "(" + source.substr(comma + 1, end - comma - 1) + ")";
+        source.replace(pos, end + 1 - pos, name + "(" + sampler + ", ivec2(" + index + " % u_BufferTexWidth, " +
+            index + " / u_BufferTexWidth), 0)");
+    }
+}
+
 void process_sampler_buffer(std::string& source) { // a simplized version, should be rewritten in the future
     if (source.find("isamplerBuffer") == std::string::npos) {
         return;
@@ -585,12 +614,7 @@ void process_sampler_buffer(std::string& source) { // a simplized version, shoul
         pos += 11;
     }
 
-    std::regex pattern(R"(texelFetch\s*\(\s*(\w+)\s*,\s*([^)]+?)\s*\))");
-    source = std::regex_replace(
-        source,
-        pattern,
-        "texelFetch($1, ivec2(($2) % u_BufferTexWidth, ($2) / u_BufferTexWidth), 0)"
-    );
+    rewrite_buffer_fetches(source);
 
     const char* boundaryProtection = R"(
 ivec2 bufferCoords(int index) {
