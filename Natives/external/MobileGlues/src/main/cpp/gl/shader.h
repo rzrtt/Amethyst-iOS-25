@@ -5,6 +5,7 @@
 #define MOBILEGLUES_SHADER_H
 
 #include <GL/gl.h>
+#include <set>
 #include <string>
 
 struct shader_t {
@@ -16,7 +17,7 @@ struct shader_t {
 
 extern struct shader_t shaderInfo;
 
-bool is_buffer_sampler(const std::string& name);
+typedef std::set<std::string> SamplerNames;
 
 #ifdef __cplusplus
 extern "C" {

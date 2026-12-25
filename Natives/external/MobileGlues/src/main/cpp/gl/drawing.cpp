@@ -12,7 +12,7 @@
 
 #define DEBUG 0
 
-extern UnorderedMap<GLuint, bool> program_map_is_sampler_buffer_emulated;
+extern UnorderedMap<GLuint, SamplerNames> program_buffer_samplers;
 extern UnorderedMap<GLuint, bool> program_map_is_atomic_counter_emulated;
 
 UnorderedMap<GLuint, SamplerInfo> g_samplerCacheForSamplerBuffer;
@@ -21,7 +21,8 @@ UnorderedMap<GLuint, SamplerInfo> g_samplerCacheForSamplerBuffer;
 void setupBufferTextureUniforms(GLuint program) {
     LOG_D("setupBufferTextureUniforms, program: %d", program);
 
-    if (!program_map_is_sampler_buffer_emulated[program]) return;
+    const auto& names = program_buffer_samplers[program];
+    if (names.empty()) return;
 
     if (g_samplerCacheForSamplerBuffer.find(program) == g_samplerCacheForSamplerBuffer.end()) {
         auto& samplers = g_samplerCacheForSamplerBuffer[program].samplers;
@@ -39,7 +40,7 @@ void setupBufferTextureUniforms(GLuint program) {
             // Any other texture stays where it is, otherwise Sodium's block atlas and light map end up on the same unit
             // as its buffer and the driver refuses to draw
             if ((type == GL_SAMPLER_2D || type == GL_INT_SAMPLER_2D || type == GL_UNSIGNED_INT_SAMPLER_2D) &&
-                is_buffer_sampler(name)) {
+                names.count(name)) {
                 samplers.push_back(GLES.glGetUniformLocation(program, name));
             }
         }

@@ -738,6 +738,7 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
     if (hardware->emulate_texture_buffer) {
         auto tex = mgGetTexObjectByTarget(target);
         if (!tex || !tex->texture) return;
+        tex->target = ConvertGLEnumToTextureTarget(target);
         tex->buffer = has_buffer(buffer) ? buffer : 0;
         tex->buffer_format = internalformat;
         bind_buffer_texture(tex->buffer, internalformat);
@@ -763,6 +764,12 @@ void glTexBufferRange(GLenum target, GLenum internalformat, GLuint buffer, GLint
     LOG()
     LOG_D("glTexBufferRange, target = %s, internalformat = %s, buffer = %d, offset = %p, size = %zi",
           glEnumToString(target), glEnumToString(internalformat), buffer, (void*)offset, size)
+    if (hardware->emulate_texture_buffer) {
+        // The copy always contains the whole buffer, and Iris asks for that
+        if (offset) LOG_W_FORCE("glTexBufferRange: starts at %zi, which is not supported", (size_t)offset)
+        glTexBuffer(target, internalformat, buffer);
+        return;
+    }
     if (!has_buffer(buffer) || buffer == 0) {
         GLES.glTexBufferRange(target, internalformat, buffer, offset, size);
         CHECK_GL_ERROR
