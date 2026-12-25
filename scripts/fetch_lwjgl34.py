@@ -54,7 +54,7 @@ MOLTENVK = ('https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/M
 
 
 def download(url, sha256):
-    path = os.path.join(CACHE, os.path.basename(url))
+    path = os.path.join(CACHE, '-'.join(url.split('/')[-2:]))  # some names are the same for every version
     if not os.path.exists(path):
         print('[lwjgl34] Downloading ' + url)
         os.makedirs(CACHE, exist_ok=True)

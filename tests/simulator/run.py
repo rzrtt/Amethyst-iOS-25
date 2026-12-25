@@ -3,12 +3,12 @@
 
   usage: run.py AngelAuraAmethyst.app WORK_DIR
 
-MINECRAFT_VERSION selects another version than the newest.
+MINECRAFT_VERSION selects another version than the newest. With ONLY_LAUNCHER it ends before the game.
 
 The app is built for devices. Changing the platform in the header of all its libraries is enough to run it in
-the simulator as well, only MoltenVK has another version for it. This ends where the game chooses the graphics:
-the GPU of the simulator lacks drawIndirectFirstInstance for Vulkan, and its OpenGL ES is too old. A microphone
-is not available there either, so this only tests what happens without one.
+the simulator as well, only MoltenVK has another version for it. This ends where the game chooses the graphics or draws
+for the first time: the GPU of the simulator lacks what the game needs from Vulkan, and its OpenGL ES is too old. A
+microphone is not available there either, so this only tests what happens without one.
 """
 
 import concurrent.futures
@@ -31,9 +31,17 @@ import fetch_lwjgl34  # noqa: E402
 from minecraft import VERSION, download  # noqa: E402
 
 BUNDLE_ID = 'org.catsruledogs.amethyst'
-MOLTENVK = ('https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar',
-            '562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276')
+# One for Minecraft 26.3 and later, one for everything before
+MOLTENVK = {
+    'lwjgl34/libMoltenVK.dylib': (
+        'https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar',
+        '562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276'),
+    'libMoltenVK.dylib': (
+        'https://github.com/KhronosGroup/MoltenVK/releases/download/v1.2.9/MoltenVK-all.tar',
+        '3430941f9f5c4526da9a2c8527d57897fff7f7352740584bcec6a7f7a4504f50')
+}
 PLAYER = 'Tester'
+ONLY_LAUNCHER = bool(os.environ.get('ONLY_LAUNCHER'))
 
 
 def run(*command, check=True):
@@ -55,11 +63,13 @@ def convert(app, target):
     for runtime in glob.glob(f'{target}/java_runtimes/*'):
         if not runtime.endswith('java-25-openjdk'):
             shutil.rmtree(runtime)
-    with tarfile.open(fileobj=io.BytesIO(fetch_lwjgl34.download(*MOLTENVK))) as tar:
-        name = 'MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK'
-        with open(f'{target}/Frameworks/lwjgl34/libMoltenVK.dylib', 'wb') as file:
-            file.write(tar.extractfile(name).read())
-    run('lipo', f'{target}/Frameworks/lwjgl34/libMoltenVK.dylib', '-thin', 'arm64', '-output', f'{target}/Frameworks/lwjgl34/libMoltenVK.dylib')
+    for library, archive in {} if ONLY_LAUNCHER else MOLTENVK.items():
+        path = f'{target}/Frameworks/{library}'
+        with tarfile.open(fileobj=io.BytesIO(fetch_lwjgl34.download(*archive))) as tar:
+            name = 'MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK'
+            with open(path, 'wb') as file:
+                file.write(tar.extractfile(name).read())
+        run('lipo', path, '-thin', 'arm64', '-output', path)
     libraries = [os.path.join(directory, file) for directory, _, files in os.walk(target) for file in files]
     libraries = [path for path in libraries if not os.path.islink(path) and is_macho(path)]
 
@@ -200,12 +210,14 @@ def main():
     run('xcrun', 'simctl', 'install', device, simulator_app)
     documents = run('xcrun', 'simctl', 'get_app_container', device, BUNDLE_ID, 'data').strip() + '/Documents'
     game = f'{documents}/instances/default'
-    download(game, 'osx', lambda name: not name.startswith('org.lwjgl:'))
+    if not ONLY_LAUNCHER:
+        download(game, 'osx', lambda name: not name.startswith('org.lwjgl:'))
+    os.makedirs(game, exist_ok=True)
     os.makedirs(f'{documents}/accounts', exist_ok=True)
     with open(f'{documents}/accounts/{PLAYER}.json', 'w') as file:
         json.dump({'username': PLAYER, 'profileId': '00000000-0000-0000-0000-000000000000'}, file)
     with open(f'{game}/options.txt', 'w') as file:
-        file.write('onboardAccessibility:false\nguiScale:2\ntutorialStep:none\n')
+        file.write('onboardAccessibility:false\nguiScale:2\ntutorialStep:none\npreferredGraphicsBackend:"vulkan"\n')
 
     start = time.time()
     try:
@@ -214,11 +226,48 @@ def main():
         collect(device, documents, work, start)
 
 
+def check_background(device, log, work):
+    """A game has to stand still while another app is on the screen, otherwise Vulkan loses its device"""
+    def wait(*texts, start=0):
+        """Returns the length of the log once it contains all of this after the start"""
+        end = time.time() + 60
+        while True:
+            with open(log, errors='replace') as file:
+                content = file.read()
+            if all(text in content[start:] for text in texts):
+                return len(content)
+            assert time.time() < end, f'no {texts} in:\n{content[start:][-2000:]}'
+            time.sleep(0.5)
+
+    library = f'{work}/game.dylib'
+    run('xcrun', '--sdk', 'iphonesimulator', 'clang', '-arch', 'arm64', '-mios-simulator-version-min=14.0', '-dynamiclib',
+        '-o', library, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'game.c'))
+    pid = launch(device, log)
+    debug(pid, f'(void *)dlopen("{library}", 2)')
+    wait('[game] key 87 1', '[game] mouse button 0 1')
+
+    run('xcrun', 'simctl', 'launch', device, 'com.apple.Preferences')
+    paused = wait('[Input] The game pauses in the background')
+    time.sleep(4)
+    screenshot(device, f'{work}/3-other-app.png')
+    with open(log, errors='replace') as file:
+        assert '[game]' not in file.read()[paused:], 'the game goes on in the background'
+
+    run('xcrun', 'simctl', 'launch', device, BUNDLE_ID)
+    back = wait('[game] key 87 0', '[game] mouse button 0 0', start=paused)
+    wait('[game] round', start=back)
+    assert is_running(pid), 'the app has ended'
+    print('ok    the game pauses in the background and goes on afterwards', flush=True)
+
+
 def play(device, simulator_app, documents, work):
     game = f'{documents}/instances/default'
     log = f'{documents}/latestlog.txt'
     os.environ['SIMCTL_CHILD_JIT_FLAGS'] = '0'
     check_crashes(device, simulator_app, log, work)
+    check_background(device, log, work)
+    if ONLY_LAUNCHER:
+        return
     pid = launch(device, log)
     print(debug(pid,
                 f'(id)[(id)NSClassFromString(@"BaseAuthenticator") loadSavedName:@"{PLAYER}"]',
@@ -232,7 +281,8 @@ def play(device, simulator_app, documents, work):
     if uses_sdl:
         milestones += ['SDL revision: ', r'Device \[.*simulator GPU\] does not support|Created window using SDL video driver: amethyst']
     else:
-        milestones += [r'Backend library: LWJGL version 3\.3']
+        milestones += [r'Backend library: LWJGL version 3\.3', 'Using graphics backend Vulkan',
+                       r'does not support drawing with a non-zero base vertex|Created: \S+ minecraft:textures/atlas/blocks']
     reached = 0
     end = time.time() + 300
     while time.time() < end and reached < len(milestones):
@@ -246,7 +296,7 @@ def play(device, simulator_app, documents, work):
             print('The app has ended')
             break
     time.sleep(10)
-    screenshot(device, f'{work}/3-game.png')
+    screenshot(device, f'{work}/4-game.png')
 
     with open(log, errors='replace') as file:
         print('--- end of the log\n' + ''.join(file.readlines()[-150:]))
