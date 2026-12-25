@@ -61,8 +61,8 @@ public class IOSAudioMixer implements Mixer {
     }
 
     /**
-     * Only true while the microphone can be used. Simple Voice Chat checks this every second and opens
-     * the microphone by itself once it shows up, for example after it was turned on in the settings.
+     * Only true while the microphone can be used. Mods go through this to list the microphones, and
+     * Simple Voice Chat asks again when the player joins a world or selects a microphone.
      */
     @Override
     public boolean isLineSupported(Line.Info info) {

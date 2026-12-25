@@ -501,7 +501,7 @@ static AudioCapture *captureForHandle(jlong handle) {
     }
 }
 
-// Voice chats call this about once a second to notice new devices
+// Called whenever a mod looks for microphones
 JNIEXPORT jboolean JNICALL Java_com_apple_ios_audio_NativeAudioCapture_isAvailable(JNIEnv *env, jclass clazz) {
     @autoreleasepool {
         return checkAvailable(AVAudioSession.sharedInstance) ? JNI_TRUE : JNI_FALSE;
