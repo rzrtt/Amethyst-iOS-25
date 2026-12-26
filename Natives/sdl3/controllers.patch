@@ -1,0 +1,54 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 94ac8c4..3f9b93b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -400,7 +400,7 @@ dep_option(SDL_HIDAPI              "Enable the HIDAPI subsystem" ON "NOT VISIONO
+ dep_option(SDL_HIDAPI_LIBUSB       "Use libusb for low level joystick drivers" ON "SDL_HIDAPI;SDL_HIDAPI_LIBUSB_AVAILABLE" OFF)
+ dep_option(SDL_HIDAPI_LIBUSB_SHARED "Dynamically load libusb support" ON "SDL_HIDAPI_LIBUSB;SDL_DEPS_SHARED" OFF)
+ dep_option(SDL_HIDAPI_JOYSTICK     "Use HIDAPI for low level joystick drivers" ON SDL_HIDAPI OFF)
+-dep_option(SDL_VIRTUAL_JOYSTICK    "Enable the virtual-joystick driver" ON SDL_HIDAPI OFF)
++dep_option(SDL_VIRTUAL_JOYSTICK    "Enable the virtual-joystick driver" ON SDL_JOYSTICK OFF)
+ dep_option(SDL_LIBUDEV             "Enable libudev support" ON ${UNIX_SYS} OFF)
+ dep_option(SDL_LIBUDEV_SHARED      "Dynamically load libudev support" ON "SDL_LIBUDEV;SDL_DEPS_SHARED" OFF)
+ set_option(SDL_ASAN                "Use AddressSanitizer to detect memory errors" OFF)
+@@ -2783,6 +2783,9 @@ elseif(APPLE)
+   # iOS can use a CADisplayLink for main callbacks. macOS just uses the generic one atm.
+   if(IOS OR TVOS OR VISIONOS OR WATCHOS)
+     sdl_glob_sources("${SDL3_SOURCE_DIR}/src/main/ios/*.m")
++    # Amethyst: this file and src/misc/ios need them, usually the video driver asks for them
++    set(SDL_FRAMEWORK_QUARTZCORE 1)
++    set(SDL_FRAMEWORK_UIKIT 1)
+     set(HAVE_SDL_MAIN_CALLBACKS TRUE)
+   endif()
+ 
+diff --git a/src/SDL.c b/src/SDL.c
+index 6b6c201..4d23624 100644
+--- a/src/SDL.c
++++ b/src/SDL.c
+@@ -875,8 +875,8 @@ SDL_FormFactor SDL_GetDeviceFormFactor(void)
+ #elif defined(SDL_PLATFORM_OPENHARMONY)
+     return SDL_GetOpenHarmonyDeviceFormFactor();
+ #elif defined(SDL_PLATFORM_IOS)
+-    extern SDL_FormFactor SDL_GetUIKitDeviceFormFactor(void);
+-    return SDL_GetUIKitDeviceFormFactor();
++    // Amethyst: the function for this is part of the video driver
++    return SDL_FORMFACTOR_UNKNOWN;
+ #elif defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES) || defined(SDL_PLATFORM_PS2)
+     return SDL_FORMFACTOR_CONSOLE;
+ #elif defined(SDL_PLATFORM_PSP) || defined(SDL_PLATFORM_VITA) || defined(SDL_PLATFORM_3DS)
+diff --git a/src/main/ios/SDL_sysmain_callbacks.m b/src/main/ios/SDL_sysmain_callbacks.m
+index a573572..04ecb4e 100644
+--- a/src/main/ios/SDL_sysmain_callbacks.m
++++ b/src/main/ios/SDL_sysmain_callbacks.m
+@@ -28,6 +28,11 @@
+ 
+ #include "../../video/uikit/SDL_uikitevents.h"  // For SDL_UpdateLifecycleObserver()
+ 
++// Amethyst: part of the video driver, the launcher takes care of this
++void SDL_UpdateLifecycleObserver(void)
++{
++}
++
+ static void CleanupApp(SDL_AppResult result);
+ 
+ @interface SDLIosMainCallbacksDisplayLink : NSObject

@@ -142,6 +142,7 @@ def main(app):
 
     for path in ['libs/launcher.jar', 'libs/patchjna_agent.jar', 'libs_lwjgl33/lwjgl.jar', 'libs_lwjgl34/lwjgl.jar',
                  'libs_lwjgl34/lwjgl-sdl.jar', 'libs_lwjgl34/audio.jar', 'Frameworks/libaudio_capture.dylib',
+                 'Frameworks/libSDL3-controllers.dylib',
                  'java_runtimes/java-25-openjdk/.amethyst-mirror-mapping']:
         if not os.path.exists(os.path.join(app, path)):
             error(f'{path} is missing')

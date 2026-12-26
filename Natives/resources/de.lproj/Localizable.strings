@@ -206,6 +206,8 @@ der Minecraft-Version zu wählen. Verringerte Auflösung reduziert die Arbeitsla
 "preference.title.silence_with_switch" = "Audio mit Lautlos-Schalter deaktivieren";
 "preference.detail.silence_with_switch" = "Aktivieren, um Audio zu deaktivieren, wenn der Lautlos-Modus aktiviert ist. Kopfhörer und externe Lautsprecher sind nicht betroffen.";
 "preference.title.default_gamepad_ctrl" = "Steuerungs-Konfiguration";
+"preference.title.controller_for_mods" = "Controller den Mods überlassen";
+"preference.detail.controller_for_mods" = "Aktivieren, wenn du mit einer Controller-Mod wie Controlify spielst. Amethyst macht aus dem Controller dann nicht mehr Maus und Tastatur.";
 "preference.title.hardware_hide" = "Steuerelemente ausblenden, wenn Hardware verbunden ist";
 "preference.detail.hardware_hide" = "Aktivieren Sie die automatische Deaktivierung des Overlays auf dem Bildschirm, wenn eine Maus oder ein Game-Controller angeschlossen ist.";
 "preference.title.gesture_mouse" = "Mausgesten";

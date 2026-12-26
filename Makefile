@@ -226,6 +226,7 @@ help:
 	echo '    make java                           Builds the Java app'
 	echo '    make jre                            Downloads/unpacks the iOS JREs'
 	echo '    make lwjgl34                        Downloads LWJGL 3.4 and builds SDL 3'
+	echo '    make controller_sdl                 Builds the SDL 3 that Controlify uses'
 	echo '    make assets                         Compiles Assets.xcassets'
 	echo '    make payload                        Makes Payload/AngelAuraAmethyst.app'
 	echo '    make package                        Builds ipa of Angel Aura Amethyst'
@@ -283,6 +284,12 @@ lwjgl34:
 	bash $(SOURCEDIR)/scripts/build_sdl3.sh $(WORKINGDIR)/lwjgl34/Frameworks/lwjgl34
 	echo '[Amethyst v$(VERSION)] lwjgl34 - end'
 
+# For the mod Controlify
+controller_sdl:
+	echo '[Amethyst v$(VERSION)] controller_sdl - start'
+	bash $(SOURCEDIR)/scripts/build_controller_sdl.sh $(WORKINGDIR)/controller_sdl
+	echo '[Amethyst v$(VERSION)] controller_sdl - end'
+
  dep_mg:
 	echo '[Amethyst v$(VERSION)] dep_mg - start'
 	mkdir -p $(WORKINGDIR)/mobileglues
@@ -319,7 +326,7 @@ assets:
 	fi
 	echo '[Amethyst v$(VERSION)] assets - end'
 
-payload: native dep_mg java jre lwjgl34 assets
+payload: native dep_mg java jre lwjgl34 controller_sdl assets
 	echo '[Amethyst v$(VERSION)] payload - start'
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs)
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs_lwjgl33)
@@ -328,7 +335,7 @@ payload: native dep_mg java jre lwjgl34 assets
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo17)
 	cp -R $(SOURCEDIR)/Natives/resources/en.lproj/LaunchScreen.storyboardc $(WORKINGDIR)/AngelAuraAmethyst.app/Base.lproj/ || exit 1
 	cp -R $(SOURCEDIR)/Natives/resources/* $(WORKINGDIR)/AngelAuraAmethyst.app/ || exit 1
-	cp $(WORKINGDIR)/*.dylib $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/ || exit 1
+	cp $(WORKINGDIR)/*.dylib $(WORKINGDIR)/controller_sdl/*.dylib $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/ || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/others/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
 	cp $(SOURCEDIR)/JavaApp/build/*.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
 	# JavaLauncher.m puts one of these two folders on the class path, depending on the game
@@ -427,4 +434,4 @@ clean:
 
 		
 
-.PHONY: all clean check native java jre lwjgl34 package dsym deploy help
+.PHONY: all clean check native java jre lwjgl34 controller_sdl package dsym deploy help

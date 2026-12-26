@@ -342,6 +342,12 @@
                 @"canDismissWithSwipe": @NO,
                 @"class": LauncherPrefContCfgViewController.class
             },
+            @{@"key": @"controller_for_mods",
+                @"icon": @"gamecontroller",
+                @"hasDetail": @YES,
+                @"type": self.typeSwitch,
+                @"enableCondition": whenNotInGame
+            },
             @{@"key": @"hardware_hide",
                 @"icon": @"eye.slash",
                 @"hasDetail": @YES,

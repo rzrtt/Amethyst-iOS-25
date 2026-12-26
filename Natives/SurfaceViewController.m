@@ -234,11 +234,13 @@ static GameSurfaceView* pojavWindow;
     // TODO: deal with multiple controllers by letting users decide which one to use?
     self.controllerConnectCallback = [[NSNotificationCenter defaultCenter] addObserverForName:GCControllerDidConnectNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
         NSLog(@"Input: Controller connected!");
-        GCController* controller = note.object;
-        [ControllerInput initKeycodeTable];
-        [ControllerInput registerControllerCallbacks:controller];
-        self.mousePointerView.hidden = isGrabbing;
-        virtualMouseEnabled = YES;
+        if (!getPrefBool(@"control.controller_for_mods")) {
+            GCController* controller = note.object;
+            [ControllerInput initKeycodeTable];
+            [ControllerInput registerControllerCallbacks:controller];
+            self.mousePointerView.hidden = isGrabbing;
+            virtualMouseEnabled = YES;
+        }
         if (getPrefBool(@"control.hardware_hide")) {
             self.ctrlView.hidden = YES;
         }
@@ -251,7 +253,7 @@ static GameSurfaceView* pojavWindow;
             self.ctrlView.hidden = NO;
         }
     }];
-    if (GCController.controllers.count == 1) {
+    if (GCController.controllers.count == 1 && !getPrefBool(@"control.controller_for_mods")) {
         [ControllerInput initKeycodeTable];
         [ControllerInput registerControllerCallbacks:GCController.controllers.firstObject];
     }

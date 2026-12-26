@@ -15,3 +15,12 @@ game runs on a thread of its own, so SDL gets another video driver here.
 version of SDL. Please report problems with it here and not to the SDL project.
 
 `tests/sdl3` runs the real game on Linux with this driver and a small stand-in for the launcher.
+
+## Controllers
+
+`libSDL3-controllers.dylib` is a second SDL without windows and sound. The mod Controlify reads controllers through it, in all
+versions of Minecraft. `scripts/build_controller_sdl.sh` builds it with `controllers.patch` from the commit that the Java
+classes in Controlify belong to, `JavaLauncher.m` passes its path to the mod. A later version of Controlify may need another
+commit (`sdl_natives` in its `gradle/libs.versions.toml`).
+
+The launcher turns controllers into a mouse and keyboard itself unless "Leave the controller to mods" is on.

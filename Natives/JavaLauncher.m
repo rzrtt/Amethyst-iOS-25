@@ -388,6 +388,8 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     margv[++margc] = "-Dorg.lwjgl.glfw.checkThread0=false";
     margv[++margc] = "-Dorg.lwjgl.system.allocator=system";
     //margv[++margc] = "-Dorg.lwjgl.util.NoChecks=true";
+    // The mod Controlify only brings SDL for computers. This one reads controllers and does nothing else.
+    margv[++margc] = [NSString stringWithFormat:@"-Ddev.isxander.sdl.library=%@/libSDL3-controllers.dylib", frameworksPath].UTF8String;
     margv[++margc] = "-Dlog4j2.formatMsgNoLookups=true";
 
     if (isUsingSDL) {
