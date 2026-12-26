@@ -2,15 +2,10 @@
 """Can the SDL classes of Controlify call native code with the Java of the app? Runs them in the iPad simulator.
 
 usage: run.py APP WORK     APP is the unpacked AngelAuraAmethyst.app for devices"""
-import concurrent.futures, glob, hashlib, io, json, os, shutil, subprocess, sys, tarfile, urllib.request, zipfile
+import concurrent.futures, glob, hashlib, io, json, os, subprocess, sys, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONTROLIFY = ('https://api.modrinth.com/v2/project/controlify/version/4.1.0%2Bmc26.4', 'controlify-4.1.0+mc26.4-universal.jar')
-SDL = 'fda4ece2775c80faf42e548c1631b4dd91b74469'  # the version that the classes in Controlify belong to
-SDL_OPTIONS = ('-DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_INSTALL=OFF -DSDL_JOYSTICK=ON '
-               '-DSDL_VIDEO=OFF -DSDL_AUDIO=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF -DSDL_POWER=OFF -DSDL_CAMERA=OFF '
-               '-DSDL_RENDER=OFF -DSDL_GPU=OFF -DSDL_DIALOG=OFF -DSDL_TRAY=OFF -DCMAKE_SYSTEM_NAME=iOS '
-               '-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0').split()
+CONTROLIFY = ('https://api.modrinth.com/v2/project/controlify/version/4.1.0%2Bmc26.2', 'controlify-4.1.0+mc26.2-universal.jar')
 
 
 def run(*command, check=True, **options):
@@ -31,13 +26,8 @@ def relabel(path, platform=('7', '14.0', '16.0')):
 
 
 def build_sdl(work, system):
-    build = f'{work}/build-{system}'
-    run('cmake', '-S', f'{work}/SDL-{SDL}', '-B', build, f'-DCMAKE_OSX_SYSROOT={system}', *SDL_OPTIONS)
-    run('cmake', '--build', build, '--parallel')
-    path = f'{work}/{system}/libSDL3.dylib'
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    shutil.copy(os.path.realpath(f'{build}/libSDL3.dylib'), path)
-    return path
+    run('bash', f'{HERE}/../../scripts/build_controller_sdl.sh', f'{work}/{system}', system)
+    return f'{work}/{system}/libSDL3-controllers.dylib'
 
 
 def create_ipad():
@@ -73,9 +63,8 @@ def main():
     open(f'{work}/mappings.txt', 'wb').write(jar.read('assets/controlify/controller/gamecontrollerdb-sdl3.txt'))
     open(f'{work}/libSDL3-macos.dylib', 'wb').write(jar.read('darwin-aarch64/libSDL3.dylib'))
 
-    tarfile.open(fileobj=io.BytesIO(get(f'https://github.com/libsdl-org/SDL/archive/{SDL}.tar.gz'))).extractall(work, filter='data')
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
-        device_sdl, sdl = pool.map(lambda system: build_sdl(work, system), ('iphoneos', 'iphonesimulator'))
+        device_sdl, sdl = [build_sdl(work, system) for system in ('iphoneos', 'iphonesimulator')]
         list(pool.map(relabel, [p for p in glob.glob(f'{java}/lib/**/*.dylib', recursive=True) if not os.path.islink(p)]))
     relabel(f'{work}/libSDL3-macos.dylib')  # the launcher does the same on devices, see dyld_patch_platform.m
     run('codesign', '--force', '--sign', '-', sdl)
@@ -97,14 +86,12 @@ def main():
     common = ['-Xms128M', '-Xmx1500M', '-XX:+UnlockExperimentalVMOptions', '-XX:+DisablePrimordialThreadGuardPages', '-XX:+UseParallelGC',
               '-XX:ParallelGCThreads=2', '-XX:-UseCompressedClassPointers', f'-Djava.class.path={classpath}', '-Dstdout.encoding=UTF-8',
               f'-Dprobe.mappings={work}/mappings.txt', f'-Djava.io.tmpdir={work}', f'-XX:ErrorFile={work}/hs_err_%p.log']
-    new = ['-XX:StackShadowPages=32', '--enable-native-access=ALL-UNNAMED', '--sun-misc-unsafe-memory-access=allow']
     ours = [f'-Ddev.isxander.sdl.library={sdl}', f'-Dprobe.bundled={work}/libSDL3-macos.dylib']
     mirrored = ['-XX:+MirrorMappedCodeCache']
     rounds = {
-        '26.4 with mirrored code cache (like the iPad)': new + ours + mirrored,
-        '26.2 with mirrored code cache (like the iPad)': ours + mirrored,
-        '26.4 with one mapping': new + ours,
-        '26.4, mirrored, interpreter only': new + ours + mirrored + ['-Xint'],
+        '26.2, mirrored code cache like on the iPad': ours + mirrored,
+        '26.2, one mapping': ours,
+        '26.2, mirrored, interpreter only': ours + mirrored + ['-Xint'],
     }
     failed = []
     for name, options in rounds.items():
