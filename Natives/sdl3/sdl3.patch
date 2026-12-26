@@ -1,0 +1,61 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1402,6 +1402,17 @@
+ endif()
+ 
+ if(SDL_VIDEO)
++  # Amethyst: the launcher provides the screen, the input and the graphics API
++  set(SDL_VIDEO_DRIVER_PRIVATE 1)
++  # Only decides about the headers. SDL has none for desktop OpenGL on iOS.
++  set(SDL_VIDEO_OPENGL_ES2 1)
++  sdl_compile_definitions(PRIVATE "SDL_USE_BUILTIN_OPENGL_DEFINITIONS")
++  sdl_glob_sources(
++    "${SDL3_SOURCE_DIR}/src/video/amethyst/*.c"
++    "${SDL3_SOURCE_DIR}/src/video/amethyst/*.h"
++  )
++  set(HAVE_SDL_VIDEO TRUE)
++
+   if(SDL_DUMMYVIDEO)
+     set(SDL_VIDEO_DRIVER_DUMMY 1)
+     sdl_glob_sources(
+@@ -2523,7 +2534,7 @@
+   endif()
+ 
+   if(IOS OR TVOS OR VISIONOS OR WATCHOS)
+-    sdl_glob_sources("${SDL3_SOURCE_DIR}/src/misc/ios/*.m")
++    # Amethyst: SDL_SYS_OpenURL() is in src/video/amethyst
+   else()
+     sdl_glob_sources("${SDL3_SOURCE_DIR}/src/misc/macos/*.m")
+   endif()
+@@ -2672,18 +2683,9 @@
+   # iOS hack needed - http://code.google.com/p/ios-cmake/ ?
+   if(SDL_VIDEO)
+     if(IOS OR TVOS OR VISIONOS OR WATCHOS)
+-      set(SDL_VIDEO_DRIVER_UIKIT 1)
+-      set(SDL_FRAMEWORK_COREGRAPHICS 1)
++      # Amethyst: no UIKit driver, it would open windows of its own. src/main/ios still needs these two.
+       set(SDL_FRAMEWORK_QUARTZCORE 1)
+       set(SDL_FRAMEWORK_UIKIT 1)
+-      set(SDL_IPHONE_KEYBOARD 1)
+-      set(SDL_IPHONE_LAUNCHSCREEN 1)
+-      set(SDL_FRAMEWORK_GAMECONTROLLER 1)
+-      sdl_glob_sources(
+-        "${SDL3_SOURCE_DIR}/src/video/uikit/*.m"
+-        "${SDL3_SOURCE_DIR}/src/video/uikit/*.h"
+-      )
+-      set(HAVE_SDL_VIDEO TRUE)
+     else()
+       CheckCOCOA()
+       if(SDL_OPENGL)
+--- a/src/dynapi/SDL_dynapi.sym
++++ b/src/dynapi/SDL_dynapi.sym
+@@ -1272,5 +1272,9 @@
+     SDL_LoadSurface;
+     SDL_SetWindowFillDocument;
+     # extra symbols go here (don't modify this line)
++    AmethystSDL_SetHost;
++    AmethystSDL_PushEvent;
++    AmethystSDL_PrepareToLeave;
++    AmethystSDL_SetActive;
+   local: *;
+ };

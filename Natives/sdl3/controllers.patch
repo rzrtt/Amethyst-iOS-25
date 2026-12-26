@@ -1,0 +1,89 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 94ac8c4..27504b9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -400,7 +400,7 @@ dep_option(SDL_HIDAPI              "Enable the HIDAPI subsystem" ON "NOT VISIONO
+ dep_option(SDL_HIDAPI_LIBUSB       "Use libusb for low level joystick drivers" ON "SDL_HIDAPI;SDL_HIDAPI_LIBUSB_AVAILABLE" OFF)
+ dep_option(SDL_HIDAPI_LIBUSB_SHARED "Dynamically load libusb support" ON "SDL_HIDAPI_LIBUSB;SDL_DEPS_SHARED" OFF)
+ dep_option(SDL_HIDAPI_JOYSTICK     "Use HIDAPI for low level joystick drivers" ON SDL_HIDAPI OFF)
+-dep_option(SDL_VIRTUAL_JOYSTICK    "Enable the virtual-joystick driver" ON SDL_HIDAPI OFF)
++dep_option(SDL_VIRTUAL_JOYSTICK    "Enable the virtual-joystick driver" ON SDL_JOYSTICK OFF)
+ dep_option(SDL_LIBUDEV             "Enable libudev support" ON ${UNIX_SYS} OFF)
+ dep_option(SDL_LIBUDEV_SHARED      "Dynamically load libudev support" ON "SDL_LIBUDEV;SDL_DEPS_SHARED" OFF)
+ set_option(SDL_ASAN                "Use AddressSanitizer to detect memory errors" OFF)
+@@ -2783,6 +2783,9 @@ elseif(APPLE)
+   # iOS can use a CADisplayLink for main callbacks. macOS just uses the generic one atm.
+   if(IOS OR TVOS OR VISIONOS OR WATCHOS)
+     sdl_glob_sources("${SDL3_SOURCE_DIR}/src/main/ios/*.m")
++    # Amethyst: this file and src/misc/ios need them, usually the video driver asks for them
++    set(SDL_FRAMEWORK_QUARTZCORE 1)
++    set(SDL_FRAMEWORK_UIKIT 1)
+     set(HAVE_SDL_MAIN_CALLBACKS TRUE)
+   endif()
+ 
+@@ -2919,9 +2922,11 @@ elseif(APPLE)
+   sdl_glob_sources("${SDL3_SOURCE_DIR}/src/filesystem/cocoa/*.m")
+   set(HAVE_SDL_FILESYSTEM TRUE)
+ 
+-  set(SDL_NOTIFICATION_COCOA 1)
+-  sdl_glob_sources("${SDL3_SOURCE_DIR}/src/notification/cocoa/*.m")
+-  set(HAVE_SDL_NOTIFICATION TRUE)
++  if(SDL_NOTIFICATION) # Amethyst: the notifications belong to the launcher
++    set(SDL_NOTIFICATION_COCOA 1)
++    sdl_glob_sources("${SDL3_SOURCE_DIR}/src/notification/cocoa/*.m")
++    set(HAVE_SDL_NOTIFICATION TRUE)
++  endif()
+ 
+   # TODO: SDL_STORAGE_ICLOUD
+   set(SDL_STORAGE_GENERIC 1)
+diff --git a/src/SDL.c b/src/SDL.c
+index 6b6c201..8efc942 100644
+--- a/src/SDL.c
++++ b/src/SDL.c
+@@ -197,7 +197,7 @@ const char *SDL_GetAppMetadataProperty(const char *name)
+ 
+ // The initialized subsystems
+ #ifdef SDL_MAIN_NEEDED
+-static bool SDL_MainIsReady = false;
++static bool SDL_MainIsReady = true; // Amethyst: the launcher has started the app
+ #else
+ static bool SDL_MainIsReady = true;
+ #endif
+@@ -875,8 +875,8 @@ SDL_FormFactor SDL_GetDeviceFormFactor(void)
+ #elif defined(SDL_PLATFORM_OPENHARMONY)
+     return SDL_GetOpenHarmonyDeviceFormFactor();
+ #elif defined(SDL_PLATFORM_IOS)
+-    extern SDL_FormFactor SDL_GetUIKitDeviceFormFactor(void);
+-    return SDL_GetUIKitDeviceFormFactor();
++    // Amethyst: the function for this is part of the video driver
++    return SDL_FORMFACTOR_UNKNOWN;
+ #elif defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES) || defined(SDL_PLATFORM_PS2)
+     return SDL_FORMFACTOR_CONSOLE;
+ #elif defined(SDL_PLATFORM_PSP) || defined(SDL_PLATFORM_VITA) || defined(SDL_PLATFORM_3DS)
+diff --git a/src/main/ios/SDL_sysmain_callbacks.m b/src/main/ios/SDL_sysmain_callbacks.m
+index a573572..5ec83f0 100644
+--- a/src/main/ios/SDL_sysmain_callbacks.m
++++ b/src/main/ios/SDL_sysmain_callbacks.m
+@@ -28,6 +28,22 @@
+ 
+ #include "../../video/uikit/SDL_uikitevents.h"  // For SDL_UpdateLifecycleObserver()
+ 
++// Amethyst: these are part of the video driver, the launcher takes care of all that
++#include <SDL3/SDL_system.h>
++
++void SDL_UpdateLifecycleObserver(void)
++{
++}
++
++void SDL_OnApplicationDidChangeStatusBarOrientation(void)
++{
++}
++
++int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void *reserved)
++{
++    return mainFunction(argc, argv);
++}
++
+ static void CleanupApp(SDL_AppResult result);
+ 
+ @interface SDLIosMainCallbacksDisplayLink : NSObject

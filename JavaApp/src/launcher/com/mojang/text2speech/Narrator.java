@@ -3,6 +3,11 @@ package com.mojang.text2speech;
 public interface Narrator {
     void say(final String msg, final boolean interrupt);
 
+    // Since Minecraft 26.2
+    default void say(final String msg, final boolean interrupt, final float volume) {
+        say(msg, interrupt);
+    }
+
     void clear();
 
     boolean active();

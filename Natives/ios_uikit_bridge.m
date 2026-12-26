@@ -1,3 +1,5 @@
+#import <AVFoundation/AVFoundation.h>
+
 #import "authenticator/BaseAuthenticator.h"
 #import "AppDelegate.h"
 #import "SceneDelegate.h"
@@ -35,6 +37,31 @@ void showDialog(NSString* title, NSString* message) {
     dispatch_async(dispatch_get_main_queue(), ^{
         internal_showDialog(title, message);
     });
+}
+
+void UIKit_showMicrophoneDenied() {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:localize(@"microphone.denied.title", nil)
+            message:localize(@"microphone.denied.message", nil) preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:localize(@"Settings", nil)
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString]
+                options:@{} completionHandler:nil];
+        }]];
+        [alert addAction:[UIAlertAction actionWithTitle:localize(@"Cancel", nil) style:UIAlertActionStyleCancel handler:nil]];
+        [currentVC() presentViewController:alert animated:YES completion:nil];
+    });
+}
+
+void UIKit_requestMicrophonePermission() {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    if (session.recordPermission == AVAudioSessionRecordPermissionDenied) {
+        UIKit_showMicrophoneDenied();
+    } else if (session.recordPermission == AVAudioSessionRecordPermissionUndetermined) {
+        [session requestRecordPermission:^(BOOL granted) {
+            NSLog(@"[Audio] Microphone permission granted: %d", granted);
+        }];
+    }
 }
 
 JNIEXPORT void JNICALL Java_net_kdt_pojavlaunch_uikit_UIKit_showError(JNIEnv* env, jclass clazz, jstring title, jstring message, jboolean exitIfOk) {

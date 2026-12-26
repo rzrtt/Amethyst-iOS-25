@@ -60,13 +60,25 @@ public class IOSAudioMixer implements Mixer {
         return new Line.Info[0];
     }
 
+    /**
+     * Only true while the microphone can be used. Mods go through this to list the microphones, and
+     * Simple Voice Chat asks again when the player joins a world or selects a microphone.
+     */
     @Override
     public boolean isLineSupported(Line.Info info) {
         if (info instanceof DataLine.Info) {
             Class<?> lineClass = ((DataLine.Info) info).getLineClass();
-            return lineClass == TargetDataLine.class || lineClass == Line.class;
+            return (lineClass == TargetDataLine.class || lineClass == Line.class) && isMicrophoneAvailable();
         }
         return false;
+    }
+
+    private static boolean isMicrophoneAvailable() {
+        try {
+            return NativeAudioCapture.isAvailable();
+        } catch (LinkageError e) {
+            return false;
+        }
     }
 
     @Override

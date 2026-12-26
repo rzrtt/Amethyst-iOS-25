@@ -216,7 +216,10 @@
               @"hasDetail": @YES,
               @"icon": @"mic",
               @"type": self.typeSwitch,
-              @"requestReload": @YES
+              @"requestReload": @YES,
+              @"action": ^(BOOL enabled){
+                  if (enabled) UIKit_requestMicrophonePermission();
+              }
             },
             @{@"key": @"microphone_source",
               @"hasDetail": @YES,
@@ -338,6 +341,12 @@
                 @"enableCondition": whenNotInGame,
                 @"canDismissWithSwipe": @NO,
                 @"class": LauncherPrefContCfgViewController.class
+            },
+            @{@"key": @"controller_as_mouse",
+                @"icon": @"gamecontroller",
+                @"hasDetail": @YES,
+                @"type": self.typeSwitch,
+                @"enableCondition": whenNotInGame
             },
             @{@"key": @"hardware_hide",
                 @"icon": @"eye.slash",

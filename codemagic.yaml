@@ -1,0 +1,41 @@
+# Builds the app if GitHub has no Mac to spare. Starts by hand or through the API only, the free minutes are
+# limited.
+workflows:
+  app:
+    name: App
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: 16.4
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/depends/downloads
+    scripts:
+      - name: Build
+        script: scripts/ci_build.sh
+      # The upload of artifacts fails for an unsigned .ipa
+      - name: Pack
+        script: ditto -c -k artifacts/*-ios.ipa artifacts/ipa.zip
+    artifacts:
+      - artifacts/ipa.zip
+
+  # Runs a finished app, IPA_URL has to be passed when starting the build
+  simulator:
+    name: App in the simulator
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Get the app
+        script: |
+          curl --fail --location --silent --show-error --output ipa.zip "$IPA_URL"
+          unzip -q ipa.zip '*.ipa'
+          unzip -q ./*.ipa 'Payload/*'
+      - name: Play
+        script: python3 tests/simulator/run.py Payload/AngelAuraAmethyst.app build/simulator-test
+    artifacts:
+      - build/simulator-test/*.png
+      - build/simulator-test/*.txt
+      - build/simulator-test/*.log
+      - build/simulator-test/*.ips

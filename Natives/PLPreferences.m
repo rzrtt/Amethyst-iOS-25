@@ -34,6 +34,7 @@
             @"control_safe_area": UIApplication.sharedApplication ? NSStringFromUIEdgeInsets(getDefaultSafeArea()) : @"",
             @"default_gamepad_ctrl": @"default.json",
             @"controller_type": @"xbox",
+            @"controller_as_mouse": @YES,
             @"hardware_hide": @YES,
             @"recording_hide": @YES,
             @"gesture_mouse": @YES,
@@ -118,7 +119,8 @@
             @"local_warn": @YES,
             @"mem_warn": @YES,
             @"auto_ram_warn": @YES,
-            @"limited_ram_warn": @YES
+            @"limited_ram_warn": @YES,
+            @"microphone_warn": @YES
         }.mutableCopy;
         // TODO: isolate this or add account picker into profile editor(?)
         defaults[@"internal"][@"selected_account"] = @"";

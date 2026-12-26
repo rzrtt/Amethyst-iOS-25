@@ -64,6 +64,9 @@ public class UIKit {
         System.load(System.getenv("BUNDLE_PATH") + "/AngelAuraAmethyst");
     }
 
+    /** Only runs the static initializer. */
+    public static void load() {}
+
 
     // public static native void runOnUIThread(UIKitCallback callback);
 

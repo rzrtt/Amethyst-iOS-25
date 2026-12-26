@@ -5,6 +5,8 @@
 #include "buffer.h"
 #include "ankerl/unordered_dense.h"
 #include "texture.h"
+#include <algorithm>
+#include <utility>
 
 #define DEBUG 0
 
@@ -22,6 +24,21 @@ static std::vector<GLuint> g_free_array_ids;
 
 static std::vector<size_t> g_buffer_datasize;
 
+// OpenGL ES 3.0 has no buffer textures. A buffer that the game uses as one has a copy in a 2D texture, and the shaders look
+// there instead, see process_sampler_buffer
+struct BufferTexture {
+    GLuint texture = 0;
+    GLenum format = 0; // what the game calls it
+    GLsizei width = 0, height = 0;
+    bool outdated = true;                                // all of it, otherwise only the changes
+    std::vector<std::pair<GLintptr, GLintptr>> changes;  // first and last byte
+    GLintptr mapped_offset = 0;
+    GLsizeiptr mapped_size = -1;
+};
+static ankerl::unordered_dense::map<GLuint, BufferTexture> g_buffer_textures;
+static GLuint g_current_buffer_texture = 0; // the buffer behind the one that is bound
+static std::vector<char> g_written_by_shaders;
+
 static std::vector<GLuint> g_element_array_buffer_per_vao;
 
 enum BindingIndex : int {
@@ -35,6 +52,7 @@ enum BindingIndex : int {
     BI_PIXEL_PACK,
     BI_PIXEL_UNPACK,
     BI_SHADER_STORAGE,
+    BI_TEXTURE,
     BI_TRANSFORM_FEEDBACK,
     BI_UNIFORM_BUFFER,
     BINDING_COUNT
@@ -46,6 +64,7 @@ static inline int ensure_buffer_capacity(GLuint id) {
         g_gen_buffers.resize(id + 1, 0);
         g_gen_buffer_exists.resize(id + 1, 0);
         if (g_buffer_datasize.size() <= (size_t)id) g_buffer_datasize.resize(id + 1, 0);
+        if (g_written_by_shaders.size() <= (size_t)id) g_written_by_shaders.resize(id + 1, 0);
     }
     return 0;
 }
@@ -67,6 +86,7 @@ GLuint gen_buffer() {
         g_gen_buffers[id] = 0;
         g_gen_buffer_exists[id] = 1;
         g_buffer_datasize[id] = 0;
+        g_written_by_shaders[id] = 0;
         if (id > (GLuint)maxBufferId) maxBufferId = id;
         return id;
     }
@@ -75,6 +95,7 @@ GLuint gen_buffer() {
     g_gen_buffers[maxBufferId] = 0;
     g_gen_buffer_exists[maxBufferId] = 1;
     g_buffer_datasize[maxBufferId] = 0;
+    g_written_by_shaders[maxBufferId] = 0;
     return (GLuint)maxBufferId;
 }
 
@@ -91,6 +112,11 @@ void modify_buffer(GLuint key, GLuint value) {
 
 void remove_buffer(GLuint key) {
     if (key < g_gen_buffer_exists.size() && g_gen_buffer_exists[key]) {
+        auto copy = g_buffer_textures.find(key);
+        if (copy != g_buffer_textures.end()) {
+            GLES.glDeleteTextures(1, &copy->second.texture);
+            g_buffer_textures.erase(copy);
+        }
         g_gen_buffer_exists[key] = 0;
         g_gen_buffers[key] = 0;
         if (key < g_buffer_datasize.size()) g_buffer_datasize[key] = 0;
@@ -149,6 +175,8 @@ static inline int binding_target_to_index(GLenum target) {
         return BI_PIXEL_UNPACK;
     case GL_SHADER_STORAGE_BUFFER:
         return BI_SHADER_STORAGE;
+    case GL_TEXTURE_BUFFER:
+        return BI_TEXTURE;
     case GL_TRANSFORM_FEEDBACK_BUFFER:
         return BI_TRANSFORM_FEEDBACK;
     case GL_UNIFORM_BUFFER:
@@ -161,6 +189,49 @@ static inline int binding_target_to_index(GLenum target) {
 void set_bound_buffer_by_target(GLenum target, GLuint buffer) {
     int idx = binding_target_to_index(target);
     if (idx >= 0) g_bound_buffers_arr[idx] = buffer;
+}
+
+// OpenGL ES 3.0 has no buffer textures and no place for their buffers either. The functions that work on the buffer in there
+// use another place, and put back afterwards what was in it
+class RealTarget {
+public:
+    GLenum target;
+    explicit RealTarget(GLenum target) : target(target) {
+        if (target != GL_TEXTURE_BUFFER || !hardware->emulate_texture_buffer) return;
+        this->target = GL_COPY_WRITE_BUFFER;
+        GLES.glBindBuffer(GL_COPY_WRITE_BUFFER, find_real_buffer(g_bound_buffers_arr[BI_TEXTURE]));
+        replaced = true;
+    }
+    ~RealTarget() {
+        if (replaced) GLES.glBindBuffer(GL_COPY_WRITE_BUFFER, find_real_buffer(g_bound_buffers_arr[BI_COPY_WRITE]));
+    }
+
+private:
+    bool replaced = false;
+};
+
+static GLuint buffer_at(GLenum target) {
+    if (target == GL_ELEMENT_ARRAY_BUFFER) return get_ibo_by_vao(find_bound_array());
+    int idx = binding_target_to_index(target);
+    return idx >= 0 ? g_bound_buffers_arr[idx] : 0;
+}
+
+// Everything if there is no size
+static void buffer_changed(GLenum target, GLintptr offset = 0, GLsizeiptr size = -1) {
+    if (g_buffer_textures.empty()) return;
+    auto found = g_buffer_textures.find(buffer_at(target));
+    if (found == g_buffer_textures.end()) return;
+    auto& copy = found->second;
+    if (size < 0 || copy.changes.size() >= 1024) {
+        copy.outdated = true;
+    } else if (size > 0) {
+        copy.changes.emplace_back(offset, offset + size - 1);
+    }
+}
+
+// Nobody tells when a shader writes into a buffer
+static void buffer_bound_to_index(GLenum target, GLuint buffer) {
+    if (target != GL_UNIFORM_BUFFER && buffer < g_written_by_shaders.size()) g_written_by_shaders[buffer] = 1;
 }
 
 GLuint find_bound_buffer(GLenum key) {
@@ -343,8 +414,9 @@ void glBindBuffer(GLenum target, GLuint buffer) {
         update_vao_ibo_binding(find_bound_array(), buffer);
     }
 
+    const bool exists = target != GL_TEXTURE_BUFFER || !hardware->emulate_texture_buffer; // see RealTarget
     if (!has_buffer(buffer) || buffer == 0) {
-        GLES.glBindBuffer(target, buffer);
+        if (exists) GLES.glBindBuffer(target, buffer);
         CHECK_GL_ERROR
         return;
     }
@@ -355,7 +427,7 @@ void glBindBuffer(GLenum target, GLuint buffer) {
         CHECK_GL_ERROR
     }
     LOG_D("glBindBuffer: %d -> %d", buffer, real_buffer)
-    GLES.glBindBuffer(target, real_buffer);
+    if (exists) GLES.glBindBuffer(target, real_buffer);
     CHECK_GL_ERROR
 }
 
@@ -397,6 +469,7 @@ void glBindBufferRange(GLenum target, GLuint index, GLuint buffer, GLintptr offs
         CHECK_GL_ERROR
     }
     GLES.glBindBufferRange(target, index, real_buffer, offset, size);
+    buffer_bound_to_index(target, buffer);
     if (target == GL_ATOMIC_COUNTER_BUFFER) {
         if (g_buffer_map_atomic_buffer_info.empty()) {
             g_buffer_map_atomic_buffer_info.resize(GL_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS, {});
@@ -422,6 +495,7 @@ void glBindBufferBase(GLenum target, GLuint index, GLuint buffer) {
         CHECK_GL_ERROR
     }
     GLES.glBindBufferBase(target, index, real_buffer);
+    buffer_bound_to_index(target, buffer);
     if (target == GL_SHADER_STORAGE_BUFFER) {
         if (g_buffer_map_ssbo_id.empty()) {
             g_buffer_map_ssbo_id.resize(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, 0);
@@ -547,13 +621,129 @@ size_t get_internal_format_size(GLenum internalformat) {
     }
 }
 
-extern std::string bufSampelerName;
-// Todo: any glGet* related to this function?
+// The number is in process_sampler_buffer as well
+static const GLsizei BUFFER_TEXTURE_WIDTH = 8192;
+
+// The texture is bound to the active unit
+static void update_buffer_texture(BufferTexture& copy, GLuint real_buffer) {
+    GLint previous_buffer, alignment, row_length, skip_pixels, skip_rows;
+    GLES.glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previous_buffer);
+    GLES.glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    GLES.glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);
+    GLES.glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels);
+    GLES.glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skip_rows);
+    GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    GLES.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    GLES.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    GLES.glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+
+    GLint size = 0;
+    GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, real_buffer);
+    GLES.glGetBufferParameteriv(GL_PIXEL_UNPACK_BUFFER, GL_BUFFER_SIZE, &size);
+
+    // OpenGL ES only accepts the format and type that belong to the internal format, for example GL_INT for the GL_R32I of
+    // Sodium and GL_BYTE for the GL_R8I of Minecraft's clouds
+    GLenum internal_format = copy.format, format = GL_RGBA_INTEGER, type = GL_BYTE;
+    internal_convert(&internal_format, &type, &format);
+    const GLsizeiptr pixel = std::max<GLsizeiptr>(get_internal_format_size(copy.format), 1);
+    const GLsizei count = (GLsizei)(size / pixel), width = std::min(count, BUFFER_TEXTURE_WIDTH);
+    const GLsizei height = width ? (count + width - 1) / width : 0;
+    if (copy.outdated && width && (copy.width != width || copy.height != height)) {
+        GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        GLES.glTexImage2D(GL_TEXTURE_2D, 0, internal_format, width, height, 0, format, type, nullptr);
+        GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, real_buffer);
+        copy.width = width;
+        copy.height = height;
+    }
+
+    const GLsizeiptr row = width * pixel;
+    const GLsizei full_rows = width ? count / width : 0;
+    auto upload = [&](GLsizei first, GLsizei end) {
+        const GLsizei rows = std::min(end, full_rows) - first;
+        if (rows > 0) {
+            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, first, width, rows, format, type, (void*)(first * row));
+        }
+        // The buffer can end within the last row, reading any further is an error
+        if (end > full_rows && count % width) {
+            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, full_rows, count % width, 1, format, type, (void*)(full_rows * row));
+        }
+    };
+    if (copy.outdated) {
+        if (width) upload(0, height);
+    } else {
+        std::sort(copy.changes.begin(), copy.changes.end());
+        for (size_t i = 0; i < copy.changes.size();) {
+            const GLsizei first = (GLsizei)(copy.changes[i].first / row);
+            GLsizei end = (GLsizei)(copy.changes[i].second / row) + 1;
+            for (i++; i < copy.changes.size() && copy.changes[i].first / row <= end; i++) {
+                end = std::max(end, (GLsizei)(copy.changes[i].second / row) + 1);
+            }
+            upload(first, std::min(end, height));
+        }
+    }
+    copy.outdated = false;
+    copy.changes.clear();
+
+    GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    GLES.glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length);
+    GLES.glPixelStorei(GL_UNPACK_SKIP_PIXELS, skip_pixels);
+    GLES.glPixelStorei(GL_UNPACK_SKIP_ROWS, skip_rows);
+    GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, previous_buffer);
+}
+
+void bind_buffer_texture(GLuint buffer, GLenum format) {
+    const GLuint real_buffer = find_real_buffer(buffer);
+    if (!real_buffer) return;
+    g_current_buffer_texture = buffer;
+    auto& copy = g_buffer_textures[buffer];
+    GLES.glActiveTexture(GL_TEXTURE0 + hardware->buffer_texture_unit);
+    if (copy.texture) {
+        GLES.glBindTexture(GL_TEXTURE_2D, copy.texture);
+    } else {
+        GLES.glGenTextures(1, &copy.texture);
+        GLES.glBindTexture(GL_TEXTURE_2D, copy.texture);
+        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    }
+    if (copy.format != format) {
+        copy.format = format;
+        copy.width = copy.height = 0;
+        copy.outdated = true;
+    }
+    if (g_written_by_shaders[buffer]) copy.outdated = true;
+    if (copy.outdated || !copy.changes.empty()) update_buffer_texture(copy, real_buffer);
+    GLES.glActiveTexture(GL_TEXTURE0 + gl_state->current_tex_unit);
+    CHECK_GL_ERROR
+}
+
+// The game can also change the buffer after it has bound the texture
+void refresh_buffer_texture() {
+    auto found = g_buffer_textures.find(g_current_buffer_texture);
+    if (found == g_buffer_textures.end()) return;
+    if (found->second.outdated || !found->second.changes.empty() || g_written_by_shaders[g_current_buffer_texture]) {
+        bind_buffer_texture(g_current_buffer_texture, found->second.format);
+    }
+}
+
 void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
     LOG()
     LOG_D("glTexBuffer, target = %s, internalformat = %s, buffer = %d", glEnumToString(target),
           glEnumToString(internalformat), buffer)
     if (target != GL_TEXTURE_BUFFER) return;
+
+    if (hardware->emulate_texture_buffer) {
+        auto tex = mgGetTexObjectByTarget(target);
+        if (!tex || !tex->texture) return;
+        tex->target = ConvertGLEnumToTextureTarget(target);
+        tex->buffer = has_buffer(buffer) ? buffer : 0;
+        tex->buffer_format = internalformat;
+        bind_buffer_texture(tex->buffer, internalformat);
+        return;
+    }
 
     if (!has_buffer(buffer) || buffer == 0) {
         GLES.glTexBuffer(target, internalformat, buffer);
@@ -566,107 +756,6 @@ void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
         modify_buffer(buffer, real_buffer);
         CHECK_GL_ERROR
     }
-
-    if (hardware->emulate_texture_buffer) {
-        LOG_D("Emulating glTexBuffer");
-
-        GLint boundTexture = 0;
-        GLint prev_pixel_buffer_binding = 0;
-
-        GLES.glActiveTexture(GL_TEXTURE0 + 15);
-
-        GLES.glGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTexture);
-        LOG_D("Current GL_TEXTURE_BINDING_BUFFER = %d", boundTexture);
-        GLES.glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &prev_pixel_buffer_binding);
-        LOG_D("Previous GL_PIXEL_UNPACK_BUFFER_BINDING = %d", prev_pixel_buffer_binding);
-
-        if (!boundTexture) {
-            LOG_D("No texture bound to GL_TEXTURE_BUFFER, skipping emulation.");
-            return;
-        }
-
-        GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, real_buffer);
-        LOG_D("Bound GL_PIXEL_UNPACK_BUFFER to buffer %u", real_buffer);
-
-        GLint bufferSize;
-        GLES.glGetBufferParameteriv(GL_PIXEL_UNPACK_BUFFER, GL_BUFFER_SIZE, &bufferSize);
-        LOG_D("Buffer size = %d bytes", bufferSize);
-
-        GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-
-        GLES.glBindTexture(GL_TEXTURE_2D, boundTexture);
-        LOG_D("Binding texture %u to GL_TEXTURE_2D", boundTexture);
-
-        const GLuint MAX_WIDTH = 8192;
-        GLuint pixelSize = get_internal_format_size(internalformat);
-        GLuint numElements = bufferSize / pixelSize;
-
-        GLuint width = numElements;
-        GLuint height = 1;
-
-        if (width > MAX_WIDTH) {
-            width = MAX_WIDTH;
-            height = (numElements + MAX_WIDTH - 1) / MAX_WIDTH;
-        }
-
-        GLint prev_alignment, prev_row_length, prev_skip_pixels, prev_skip_rows;
-        GLES.glGetIntegerv(GL_UNPACK_ALIGNMENT, &prev_alignment);
-        GLES.glGetIntegerv(GL_UNPACK_ROW_LENGTH, &prev_row_length);
-        GLES.glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &prev_skip_pixels);
-        GLES.glGetIntegerv(GL_UNPACK_SKIP_ROWS, &prev_skip_rows);
-
-        // why do these 2 params not work
-        // GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        // GLES.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
-        GLES.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-        GLES.glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-
-        // TODO: Optimize the glTexImage2D call
-        GLES.glTexImage2D(GL_TEXTURE_2D, 0, internalformat, width, height, 0, GL_RED_INTEGER, GL_BYTE, nullptr);
-
-        GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, real_buffer);
-
-        for (GLuint row = 0; row < height; ++row) {
-            void* offset = (void*)(row * width * pixelSize);
-            GLES.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, row, width, 1, GL_RED_INTEGER, GL_BYTE, offset);
-        }
-
-        GLES.glPixelStorei(GL_UNPACK_ALIGNMENT, prev_alignment);
-        GLES.glPixelStorei(GL_UNPACK_ROW_LENGTH, prev_row_length);
-        GLES.glPixelStorei(GL_UNPACK_SKIP_PIXELS, prev_skip_pixels);
-        GLES.glPixelStorei(GL_UNPACK_SKIP_ROWS, prev_skip_rows);
-
-        auto tex = mgGetTexObjectByTarget(target);
-        tex->target = ConvertGLEnumToTextureTarget(target);
-        tex->internal_format = internalformat;
-        tex->width = width;
-        tex->height = height;
-        tex->depth = 1;
-        tex->swizzle_param[0] = GL_RED;
-        tex->swizzle_param[1] = GL_GREEN;
-        tex->swizzle_param[2] = GL_BLUE;
-        tex->swizzle_param[3] = GL_ALPHA;
-
-        LOG_D("Called glTexImage2D with internalformat = 0x%X", internalformat);
-
-        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-        GLES.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-        LOG_D("Set texture parameters: MIN_FILTER=NEAREST, MAG_FILTER=NEAREST, WRAP_S/T=CLAMP_TO_EDGE");
-
-        GLES.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, prev_pixel_buffer_binding);
-
-        GLES.glActiveTexture(GL_TEXTURE0 + gl_state->current_tex_unit);
-
-        LOG_D("Restored bindings: GL_PIXEL_UNPACK_BUFFER=%d", prev_pixel_buffer_binding);
-
-        CHECK_GL_ERROR;
-        return;
-    }
-
     GLES.glTexBuffer(target, internalformat, real_buffer);
     CHECK_GL_ERROR
 }
@@ -675,6 +764,12 @@ void glTexBufferRange(GLenum target, GLenum internalformat, GLuint buffer, GLint
     LOG()
     LOG_D("glTexBufferRange, target = %s, internalformat = %s, buffer = %d, offset = %p, size = %zi",
           glEnumToString(target), glEnumToString(internalformat), buffer, (void*)offset, size)
+    if (hardware->emulate_texture_buffer) {
+        // The copy always contains the whole buffer, and Iris asks for that
+        if (offset) LOG_W_FORCE("glTexBufferRange: starts at %zi, which is not supported", (size_t)offset)
+        glTexBuffer(target, internalformat, buffer);
+        return;
+    }
     if (!has_buffer(buffer) || buffer == 0) {
         GLES.glTexBufferRange(target, internalformat, buffer, offset, size);
         CHECK_GL_ERROR
@@ -694,8 +789,65 @@ void glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage
     LOG()
     LOG_D("glBufferData, target = %s, size = %d, data = 0x%x, usage = %s", glEnumToString(target), size, data,
           glEnumToString(usage))
-    GLES.glBufferData(target, size, data, usage);
+    GLES.glBufferData(RealTarget(target).target, size, data, usage);
     set_buffer_data_size(find_bound_buffer(target), size);
+    buffer_changed(target);
+    CHECK_GL_ERROR
+}
+
+// ANGLE does not touch a buffer that the GPU still uses. It takes a new one of the same size and copies all the rest into it,
+// for every single call. The chunks of Sodium are in buffers with up to 256 MB and each new chunk is a call, so the game
+// stuttered while it loaded them. With a small buffer in between the GPU only copies what is new.
+static bool upload_through_staging_buffer(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
+    const GLsizeiptr STAGING_SIZE = 4 * 1024 * 1024, SMALL_BUFFER = 64 * 1024;
+    static GLuint staging = 0;
+    static GLsizeiptr position = STAGING_SIZE;
+
+    if (!hardware->is_angle || !data || size <= 0 || size > STAGING_SIZE) return false;
+    GLint buffer_size = 0;
+    GLES.glGetBufferParameteriv(target, GL_BUFFER_SIZE, &buffer_size);
+    if (buffer_size < SMALL_BUFFER || size > buffer_size / 2 || offset < 0 || offset + size > buffer_size) return false;
+
+    const bool read_is_target = target == GL_COPY_READ_BUFFER;
+    const GLenum source = read_is_target ? GL_COPY_WRITE_BUFFER : GL_COPY_READ_BUFFER;
+    GLint previous = 0;
+    GLES.glGetIntegerv(read_is_target ? GL_COPY_WRITE_BUFFER_BINDING : GL_COPY_READ_BUFFER_BINDING, &previous);
+    if (!staging) GLES.glGenBuffers(1, &staging);
+    GLES.glBindBuffer(source, staging);
+    if (position + size > STAGING_SIZE) {
+        // Starts with new memory, the GPU still copies from the old one
+        GLES.glBufferData(source, STAGING_SIZE, nullptr, GL_STREAM_DRAW);
+        position = 0;
+    }
+    // Nothing uses this part yet, so there is no need to wait for the GPU
+    void* memory = GLES.glMapBufferRange(source, position, size,
+                                         GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+    if (memory) {
+        memcpy(memory, data, size);
+        GLES.glUnmapBuffer(source);
+        GLES.glCopyBufferSubData(source, target, position, offset, size);
+        position += (size + 15) & ~(GLsizeiptr)15;
+    }
+    GLES.glBindBuffer(source, previous);
+    return memory != nullptr;
+}
+
+void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
+    LOG()
+    LOG_D("glBufferSubData, target = %s, offset = %p, size = %zi", glEnumToString(target), (void*)offset, size)
+    const RealTarget real(target);
+    if (!upload_through_staging_buffer(real.target, offset, size, data)) {
+        GLES.glBufferSubData(real.target, offset, size, data);
+    }
+    buffer_changed(target, offset, size);
+    CHECK_GL_ERROR
+}
+
+void glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintptr readOffset, GLintptr writeOffset,
+                         GLsizeiptr size) {
+    LOG()
+    GLES.glCopyBufferSubData(readTarget, writeTarget, readOffset, writeOffset, size);
+    buffer_changed(writeTarget, writeOffset, size);
     CHECK_GL_ERROR
 }
 
@@ -703,10 +855,10 @@ void* glMapBuffer(GLenum target, GLenum access) {
     LOG()
     LOG_D("glMapBuffer, target = %s, access = %s", glEnumToString(target), glEnumToString(access))
     if (g_gles_caps.GL_OES_mapbuffer) {
-        return GLES.glMapBufferOES(target, access);
+        return GLES.glMapBufferOES(RealTarget(target).target, access);
     }
     GLint buffer_size;
-    GLES.glGetBufferParameteriv(target, GL_BUFFER_SIZE, &buffer_size);
+    GLES.glGetBufferParameteriv(RealTarget(target).target, GL_BUFFER_SIZE, &buffer_size);
     if (buffer_size <= 0 || glGetError() != GL_NO_ERROR) {
         return nullptr;
     }
@@ -750,15 +902,27 @@ void* glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitf
     LOG()
     if (global_settings.buffer_coherent_as_flush) access &= ~GL_MAP_FLUSH_EXPLICIT_BIT;
     //    access |= GL_MAP_UNSYNCHRONIZED_BIT;
-    return GLES.glMapBufferRange(target, offset, length, access);
+    if (!g_buffer_textures.empty()) {
+        auto found = g_buffer_textures.find(buffer_at(target));
+        if (found != g_buffer_textures.end()) {
+            found->second.mapped_offset = offset;
+            found->second.mapped_size = access & GL_MAP_WRITE_BIT ? length : 0;
+        }
+    }
+    return GLES.glMapBufferRange(RealTarget(target).target, offset, length, access);
 }
 
 GLboolean glUnmapBuffer(GLenum target) {
     LOG()
     LOG_D("%s(%s)", __func__, glEnumToString(target));
-    if (g_gles_caps.GL_OES_mapbuffer) return GLES.glUnmapBuffer(target);
-
-    GLboolean result = GLES.glUnmapBuffer(target);
+    if (!g_buffer_textures.empty()) {
+        auto found = g_buffer_textures.find(buffer_at(target));
+        if (found != g_buffer_textures.end()) {
+            buffer_changed(target, found->second.mapped_offset, found->second.mapped_size);
+            found->second.mapped_size = -1;
+        }
+    }
+    GLboolean result = GLES.glUnmapBuffer(RealTarget(target).target);
     CHECK_GL_ERROR
     return result;
 }
@@ -769,14 +933,15 @@ void glBufferStorage(GLenum target, GLsizeiptr size, const void* data, GLbitfiel
         if (global_settings.buffer_coherent_as_flush && ((flags & GL_MAP_PERSISTENT_BIT) != 0 ||
             (flags & GL_DYNAMIC_STORAGE_BIT) != 0))
             flags |= (GL_MAP_WRITE_BIT | GL_MAP_COHERENT_BIT | GL_MAP_PERSISTENT_BIT);
-        GLES.glBufferStorageEXT(target, size, data, flags);
+        GLES.glBufferStorageEXT(RealTarget(target).target, size, data, flags);
+        buffer_changed(target);
     }
     CHECK_GL_ERROR
 }
 
 void glFlushMappedBufferRange(GLenum target, GLintptr offset, GLsizeiptr length) {
     LOG()
-    if (!global_settings.buffer_coherent_as_flush) GLES.glFlushMappedBufferRange(target, offset, length);
+    if (!global_settings.buffer_coherent_as_flush) GLES.glFlushMappedBufferRange(RealTarget(target).target, offset, length);
 }
 
 void glGenVertexArrays(GLsizei n, GLuint* arrays) {

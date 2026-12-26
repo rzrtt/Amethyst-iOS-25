@@ -2,6 +2,7 @@
 #import "SceneDelegate.h"
 #import "ios_uikit_bridge.h"
 #import "utils.h"
+#include <os/proc.h>
 
 // SurfaceViewController
 extern dispatch_group_t fatalExitGroup;
@@ -22,6 +23,11 @@ extern dispatch_group_t fatalExitGroup;
     // Called when the user discards a scene session.
     // If any sessions were discarded while the application was not running, this will be called shortly after application:didFinishLaunchingWithOptions.
     // Use this method to release any resources that were specific to the discarded scenes, as they will not return.
+}
+
+- (void)applicationDidReceiveMemoryWarning:(UIApplication *)application {
+    // Without this, the log just ends when iOS ends the game
+    NSLog(@"[Memory] iOS is running out of memory, %zu MB left for the game", os_proc_available_memory() >> 20);
 }
 
 - (void)applicationWillTerminate:(UIApplication *)application {

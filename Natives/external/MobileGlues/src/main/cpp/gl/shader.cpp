@@ -3,6 +3,7 @@
 //
 
 #include <cctype>
+#include <string>
 #include "shader.h"
 
 #include <GL/gl.h>
@@ -18,7 +19,8 @@
 
 struct shader_t shaderInfo;
 
-UnorderedMap<GLuint, bool> shader_map_is_sampler_buffer_emulated;
+// The names of the buffer textures in each shader, which are ordinary ones after the conversion
+UnorderedMap<GLuint, SamplerNames> shader_buffer_samplers;
 UnorderedMap<GLuint, bool> shader_map_is_atomic_counter_emulated;
 
 bool can_run_essl3(unsigned int esversion, const char *glsl) {
@@ -45,8 +47,18 @@ bool is_direct_shader(const char *glsl)
     return es3_ability;
 }
 
-bool check_if_sampler_buffer_used(std::string str) {
-    return str.find("samplerBuffer") != std::string::npos;
+// From the source, because the converted shader may come from the cache
+static SamplerNames find_buffer_samplers(const std::string& source) {
+    const std::string type = "samplerBuffer"; // and isamplerBuffer, usamplerBuffer
+    SamplerNames names;
+    for (size_t pos = 0; (pos = source.find(type, pos)) != std::string::npos;) {
+        const size_t name = source.find_first_not_of(" \t\r\n", pos += type.length());
+        if (name == std::string::npos) break;
+        size_t end = name;
+        while (end < source.length() && (isalnum((unsigned char)source[end]) || source[end] == '_')) end++;
+        if (end > name) names.insert(source.substr(name, end - name));
+    }
+    return names;
 }
 
 void glShaderSource(GLuint shader, GLsizei count, const GLchar *const* string, const GLint *length) {    
@@ -70,9 +82,6 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const* string, c
             glsl_src += string[i];
         }
     }
-
-    bool is_sampler_buffer_emulated = 
-        hardware->emulate_texture_buffer && check_if_sampler_buffer_used(glsl_src);
 
     if(is_direct_shader(glsl_src.c_str())){
         LOG_D("[INFO] [Shader] Direct shader source: ")
@@ -103,7 +112,7 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const* string, c
         const char* s[] = { essl_src.c_str() };
         GLES.glShaderSource(shader, count, s, nullptr);
         if (hardware->emulate_texture_buffer)
-            shader_map_is_sampler_buffer_emulated[shader] = is_sampler_buffer_emulated;
+            shader_buffer_samplers[shader] = find_buffer_samplers(glsl_src);
     }
     else
         LOG_E("Failed to convert glsl.")
@@ -132,7 +141,7 @@ GLuint glCreateShader(GLenum shaderType) {
     LOG_D("glCreateShader(%s)", glEnumToString(shaderType))
     GLuint shader = GLES.glCreateShader(shaderType);
     if (shader != 0 && hardware->emulate_texture_buffer)
-        shader_map_is_sampler_buffer_emulated[shader] = false;
+        shader_buffer_samplers[shader].clear();
     CHECK_GL_ERROR
     return shader;
 }

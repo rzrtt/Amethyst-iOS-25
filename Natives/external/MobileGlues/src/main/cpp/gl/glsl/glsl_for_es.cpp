@@ -222,11 +222,16 @@ std::string process_uniform_declarations(const std::string& glslCode) {
     size_t chunk_start = 0;
     const size_t length = glslCode.length();
     const std::vector<std::string> precision_kws = {"highp", "lowp", "mediump"};
+    // Not a part of a longer name like uniformFog
+    const auto is_part_of_name = [&](size_t pos) {
+        return pos < length && (std::isalnum((unsigned char)glslCode[pos]) || glslCode[pos] == '_');
+    };
 
     result.reserve(glslCode.length());
 
     while (scan_pos < length) {
-        if (glslCode.compare(scan_pos, 7, "uniform") == 0) {
+        if (glslCode.compare(scan_pos, 7, "uniform") == 0 && !is_part_of_name(scan_pos + 7) &&
+            (scan_pos == 0 || !is_part_of_name(scan_pos - 1))) {
             if (scan_pos > chunk_start) {
                 result.append(glslCode, chunk_start, scan_pos - chunk_start);
             }
@@ -339,7 +344,7 @@ bool checkIfAtomicCounterBufferEmulated(const std::string& glslCode) {
 
 std::string GLSLtoGLSLES(const char* glsl_code, GLenum glsl_type, uint essl_version, uint glsl_version, int& return_code) {
     std::string sha256_string(glsl_code);
-    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version);
+    sha256_string += "\n//" + std::to_string(MAJOR) + "." + std::to_string(MINOR) + "." + std::to_string(REVISION) + "|" + std::to_string(essl_version) + "|6"; // Changes with this file
     const char* cachedESSL = Cache::get_instance().get(sha256_string.c_str());
     if (cachedESSL) {
         LOG_D("GLSL Hit Cache:\n%s\n-->\n%s", glsl_code, cachedESSL)
@@ -574,60 +579,40 @@ bool process_non_opaque_atomic_to_ssbo(std::string& source) {
     return true;
 }
 
-void process_sampler_buffer(std::string& source) { // a simplized version, should be rewritten in the future
-    if (source.find("isamplerBuffer") == std::string::npos) {
-        return;
-    }
+// Buffers become textures with rows of 8192 texels here (BUFFER_TEXTURE_WIDTH), so an index into them becomes a position. The
+// index can contain calls and parentheses itself, like in Sodium:
+// texelFetch(u_SectionTimeInfo, int((u_RegionID * 256u) + uint(chunkId)))
+static void rewrite_buffer_fetches(std::string& source) {
+    const std::string name = "texelFetch";
+    for (size_t pos = 0; (pos = source.find(name, pos)) != std::string::npos; pos += name.length()) {
+        size_t open = source.find_first_not_of(" \t\r\n", pos + name.length());
+        if (open == std::string::npos || source[open] != '(') continue;
 
-    size_t pos = 0;
-    while ((pos = source.find("isamplerBuffer", pos)) != std::string::npos) {
-        source.replace(pos, 14, "isampler2D");
-        pos += 11;
-    }
-
-    std::regex pattern(R"(texelFetch\s*\(\s*(\w+)\s*,\s*([^)]+?)\s*\))");
-    source = std::regex_replace(
-        source,
-        pattern,
-        "texelFetch($1, ivec2(($2) % u_BufferTexWidth, ($2) / u_BufferTexWidth), 0)"
-    );
-
-    const char* boundaryProtection = R"(
-ivec2 bufferCoords(int index) {
-    int width = u_BufferTexWidth;
-    int x = index % width;
-    int y = index / width;
-    if (y >= u_BufferTexHeight) {
-        y = u_BufferTexHeight - 1;
-        x = width - 1;
-    }
-    return ivec2(x, y);
-}
-)";
-
-    source = std::regex_replace(
-        source,
-        std::regex("texelFetch\\((\\w+)\\s*,\\s*ivec2\\(([^)]+)\\)\\s*,\\s*0\\)"),
-        "texelFetch($1, bufferCoords($2), 0)"
-    );
-
-    size_t insertion_point = find_insertion_point(source);
-    if (insertion_point != std::string::npos) {
-        source.insert(insertion_point, boundaryProtection);
-    }
-
-    const char* uniformDecl = R"(
-uniform int u_BufferTexWidth;
-uniform int u_BufferTexHeight;
-)";
-
-    insertion_point = find_insertion_point(source);
-    if (insertion_point != std::string::npos) {
-        insertion_point = source.find('\n', insertion_point);
-        if (insertion_point != std::string::npos) {
-            source.insert(insertion_point + 1, uniformDecl);
+        size_t comma = std::string::npos, end = open;
+        int depth = 0, arguments = 1;
+        for (; end < source.length(); end++) {
+            if (source[end] == '(') {
+                depth++;
+            } else if (source[end] == ')' && --depth == 0) {
+                break;
+            } else if (source[end] == ',' && depth == 1) {
+                if (arguments++ == 1) comma = end;
+            }
         }
+        // All other textures have a third argument
+        if (end == source.length() || arguments != 2) continue;
+
+        std::string sampler = source.substr(open + 1, comma - open - 1);
+        std::string index = "(" + source.substr(comma + 1, end - comma - 1) + ")";
+        source.replace(pos, end + 1 - pos, name + "(" + sampler + ", ivec2(" + index + " & 8191, " + index + " >> 13), 0)");
     }
+}
+
+void process_sampler_buffer(std::string& source) { // a simplized version, should be rewritten in the future
+    const std::string type = "samplerBuffer"; // and isamplerBuffer, usamplerBuffer
+    if (source.find(type) == std::string::npos) return;
+    for (size_t pos = 0; (pos = source.find(type, pos)) != std::string::npos;) source.replace(pos, type.length(), "sampler2D");
+    rewrite_buffer_fetches(source);
 }
 
 static void inject_textureQueryLod(std::string& glsl) {
@@ -805,6 +790,7 @@ std::vector<unsigned int> glsl_to_spirv(GLenum shader_type, int glsl_version, co
     shader.setEnvInput(EShSourceGlsl, shader_language, EShClientVulkan, glsl_version);
     shader.setEnvClient(EShClientOpenGL, EShTargetOpenGL_450);
     shader.setEnvTarget(EShTargetSpv, EShTargetSpv_1_6);
+    shader.setPreamble("#undef VULKAN\n"); // From MobileGlues 1.3.5. Sodium has other code for Vulkan
     shader.setAutoMapLocations(true);
     shader.setAutoMapBindings(true);
 
@@ -873,6 +859,19 @@ std::string spirv_to_essl(std::vector<unsigned int> spirv, uint essl_version, in
     return essl;
 }
 
+// Iris gives every vertex of an entity its ids as unsigned numbers and reads them as an ivec3. OpenGL allows that, but Metal
+// then refuses the whole shader, and all entities are missing. Nothing else in the game has an ivec3 as its input
+static void read_unsigned_ids(std::string& essl) {
+    static const std::regex declaration(R"(\bin ((?:highp |mediump |lowp )?)ivec3 (\w+);)");
+    std::smatch match;
+    for (size_t pos = 0; std::regex_search(essl.cbegin() + pos, essl.cend(), match, declaration);) {
+        const std::string precision = match[1], name = match[2], rest(match[0].second, essl.cend());
+        const std::string start = essl.substr(0, pos + match.position()) + "in " + precision + "uvec3 " + name + ";";
+        essl = start + std::regex_replace(rest, std::regex("\\b" + name + "\\b"), "ivec3(" + name + ")");
+        pos = start.length();
+    }
+}
+
 static bool glslang_inited = false;
 std::string GLSLtoGLSLES_2(const char *glsl_code, GLenum glsl_type, uint essl_version, int& return_code) {
 	bool atomicCounterEmulated = false;
@@ -905,6 +904,7 @@ std::string GLSLtoGLSLES_2(const char *glsl_code, GLenum glsl_type, uint essl_ve
     }
     essl = processOutColorLocations(essl);
     essl = forceSupporterOutput(essl);
+    if (glsl_type == GL_VERTEX_SHADER) read_unsigned_ids(essl);
 
     LOG_D("Originally GLSL to GLSL ES Complete: \n%s", essl.c_str())
     return_code = errc;

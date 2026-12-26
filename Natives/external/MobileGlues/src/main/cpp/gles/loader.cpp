@@ -96,6 +96,10 @@ void set_hardware() {
         hardware->emulate_texture_buffer = true;
     else
         hardware->emulate_texture_buffer = false;
+    hardware->is_angle = strstr((const char*)GLES.glGetString(GL_RENDERER), "ANGLE") != nullptr;
+    // The last one, because shader packs use all of the first ones
+    GLES.glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &hardware->buffer_texture_unit);
+    hardware->buffer_texture_unit--;
 }
 
 void init_gl_state() {
@@ -175,6 +179,8 @@ void InitGLESCapabilities() {
                 g_gles_caps.GL_EXT_texture_query_lod = 1;
             } else if (strcmp(extension, "GL_EXT_draw_elements_base_vertex") == 0) {
                 g_gles_caps.GL_EXT_draw_elements_base_vertex = 1;
+            } else if (strcmp(extension, "GL_ANGLE_provoking_vertex") == 0) {
+                g_gles_caps.GL_ANGLE_provoking_vertex = 1;
             }
         } else {
             LOG_D("(nullptr)")
@@ -592,6 +598,7 @@ void init_target_gles() {
     INIT_GLES_FUNC(glMultiDrawArraysIndirectEXT)
     INIT_GLES_FUNC(glMultiDrawElementsIndirectEXT)
     INIT_GLES_FUNC(glMultiDrawElementsBaseVertexEXT)
+    INIT_GLES_FUNC(glProvokingVertexANGLE)
     //    INIT_GLES_FUNC(glBruh)
 
     LOG_D("glMultiDrawArraysIndirectEXT() @ 0x%x", GLES.glMultiDrawArraysIndirectEXT)

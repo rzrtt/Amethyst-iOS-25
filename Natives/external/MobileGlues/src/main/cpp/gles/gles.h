@@ -673,6 +673,7 @@ GL_FUNC_TYPEDEF(void, glBruh)
 GL_FUNC_TYPEDEF(void, glMultiDrawElementsBaseVertexEXT, GLenum mode,
                 const GLsizei *count, GLenum type, const void *const *indices,
                 GLsizei drawcount, const GLint *basevertex)
+GL_FUNC_TYPEDEF(void, glProvokingVertexANGLE, GLenum mode)
 
 #define GL_FUNC_DECL(name) name##_PTR name;
 
@@ -1047,6 +1048,7 @@ struct gles_func_t {
   GL_FUNC_DECL(glMultiDrawArraysIndirectEXT)
   GL_FUNC_DECL(glMultiDrawElementsIndirectEXT)
   GL_FUNC_DECL(glMultiDrawElementsBaseVertexEXT)
+  GL_FUNC_DECL(glProvokingVertexANGLE)
 
   GL_FUNC_DECL(glBruh)
 };

@@ -50,6 +50,9 @@ int pojavInit(BOOL useStackQueue) {
 }
 
 int pojavInitOpenGL() {
+    static int result = -1;
+    if (result != -1) return result;
+
     NSString *renderer = NSProcessInfo.processInfo.environment[@"AMETHYST_RENDERER"];
     BOOL isAuto = [renderer isEqualToString:@"auto"];
     if (isAuto || [renderer isEqualToString:@ RENDERER_NAME_GL4ES]) {
@@ -82,8 +85,7 @@ int pojavInitOpenGL() {
     // Preload renderer library
     dlopen([NSString stringWithFormat:@"@rpath/%@", renderer].UTF8String, RTLD_GLOBAL);
 
-    return !br_init();
-    //return 0;
+    return result = !br_init();
 }
 
 void pojavSetWindowHint(int hint, int value) {

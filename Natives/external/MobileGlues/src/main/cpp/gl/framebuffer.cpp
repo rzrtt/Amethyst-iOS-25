@@ -4,6 +4,7 @@
 
 #include "framebuffer.h"
 #include "log.h"
+#include "mg.h"
 #include "../config/settings.h"
 #include "FSR1/FSR1.h"
 
@@ -83,7 +84,12 @@ void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, 
 }
 void glFramebufferTexture(GLenum target, GLenum attachment, GLuint texture, GLint level) {
     update_attachment(target, attachment, GL_TEXTURE_2D, texture, level);
-    GLES.glFramebufferTexture(target, attachment, texture, level);
+    if (hardware->es_version < 320) {
+        // Comes with OpenGL ES 3.2, and Iris uses it for all the 2D textures of a shader pack
+        GLES.glFramebufferTexture2D(target, attachment, GL_TEXTURE_2D, texture, level);
+    } else {
+        GLES.glFramebufferTexture(target, attachment, texture, level);
+    }
 }
 void glDrawBuffer(GLenum buffer) {
     LOG()

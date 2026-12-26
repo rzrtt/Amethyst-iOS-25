@@ -47,6 +47,11 @@ extern "C"
 
     void InitBufferMap(size_t expectedSize);
 
+    // The copy of a buffer that takes the place of its buffer texture, see glTexBuffer
+    void bind_buffer_texture(GLuint buffer, GLenum format);
+
+    void refresh_buffer_texture();
+
     void InitVertexArrayMap(size_t expectedSize);
 
     GLAPI GLAPIENTRY void glGenBuffers(GLsizei n, GLuint* buffers);
@@ -76,6 +81,11 @@ extern "C"
     GLAPI GLAPIENTRY void* glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
 
     GLAPI GLAPIENTRY void glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage);
+
+    GLAPI GLAPIENTRY void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);
+
+    GLAPI GLAPIENTRY void glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintptr readOffset,
+                                              GLintptr writeOffset, GLsizeiptr size);
 
     GLAPI GLAPIENTRY void glBufferStorage(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags);
 

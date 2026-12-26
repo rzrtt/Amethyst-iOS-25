@@ -1,4 +1,5 @@
 #import "KeyboardInput.h"
+#import "../sdl_bridge.h"
 #import "../utils.h"
 
 #include "../glfw_keycodes.h"
@@ -106,20 +107,28 @@ int keycodeTable[UIKeyboardHIDUsageKeyboardRightGUI+1];
     }
 
     // send the keycode
-    int keycode = keycodeTable[key.keyCode];
-    if (keycode != 0) {
+    int keycode = key.keyCode < sizeof(keycodeTable) / sizeof(*keycodeTable) ? keycodeTable[key.keyCode] : 0;
+    if (isUsingSDL) {
+        // SDL knows the same numbers as iOS, so every key works
+        SDLBridge_sendHardwareKey(key.keyCode, isDown);
+        keycode = GLFW_KEY_LAST;
+    } else if (keycode != 0) {
         CallbackBridge_nativeSendKey(keycode, 0 /* scancode */, isDown, modifiers);
     } else {
         NSLog(@"KeyboardInput: Unhandled key %lu", (unsigned long)key.keyCode);
     }
 
     // key.characters.length < 11: skip sending characters if the string starts with UIKeyInput
+    // Shortcuts are no text: Command-V would paste and then type a v
     BOOL sentChars = NO;
-    if (isDown && key.characters.length > 0 && key.characters.length < 11) {
+    if (isDown && key.characters.length > 0 && key.characters.length < 11 &&
+      !(key.modifierFlags & UIKeyModifierCommand)) {
         for (int i = 0; i < key.characters.length; i++) {
             int keychar = [key.characters characterAtIndex:i];
-            CallbackBridge_nativeSendCharMods(keychar, modifiers);
-            CallbackBridge_nativeSendChar(keychar);
+            // Falls back to the callback without modifiers itself, sending both types everything twice
+            if (!CallbackBridge_nativeSendCharMods(keychar, modifiers)) {
+                CallbackBridge_nativeSendChar(keychar);
+            }
         }
         sentChars = YES;
     }

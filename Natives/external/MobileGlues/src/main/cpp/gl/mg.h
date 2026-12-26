@@ -56,6 +56,8 @@ FUNC_GL_STATE_UINT_DECLARATION(current_draw_fbo)
 struct hardware_s {
     unsigned int es_version;
     bool emulate_texture_buffer;
+    int buffer_texture_unit;
+    bool is_angle;
 };
 typedef struct hardware_s *hardware_t;
 extern hardware_t hardware;

@@ -17,8 +17,9 @@
 
 #define DEBUG 0
 
-extern UnorderedMap<GLuint, bool> shader_map_is_sampler_buffer_emulated;
-UnorderedMap<GLuint, bool> program_map_is_sampler_buffer_emulated;
+// Each program has its own names. Minecraft 26.4 only numbers its textures, so the same name is an ordinary one elsewhere
+extern UnorderedMap<GLuint, SamplerNames> shader_buffer_samplers;
+UnorderedMap<GLuint, SamplerNames> program_buffer_samplers;
 
 extern UnorderedMap<GLuint, bool> shader_map_is_atomic_counter_emulated;
 UnorderedMap<GLuint, bool> program_map_is_atomic_counter_emulated;
@@ -203,8 +204,10 @@ void glUseProgram(GLuint program) {
 void glAttachShader(GLuint program, GLuint shader) {
     LOG()
     LOG_D("glAttachShader(%u, %u)", program, shader)
-    if (hardware->emulate_texture_buffer && shader_map_is_sampler_buffer_emulated[shader])
-        program_map_is_sampler_buffer_emulated[program] = true;
+    if (hardware->emulate_texture_buffer) {
+        const auto& names = shader_buffer_samplers[shader];
+        program_buffer_samplers[program].insert(names.begin(), names.end());
+    }
     if (shader_map_is_atomic_counter_emulated[shader]) {
         program_map_is_atomic_counter_emulated[program] = true;
         LOG_D("Shader %d is atomic counter emulated, setting program %d to atomic counter emulated", shader, program)
@@ -233,7 +236,7 @@ GLuint glCreateProgram() {
     LOG_D("glCreateProgram")
     GLuint program = GLES.glCreateProgram();
     if (hardware->emulate_texture_buffer) {
-        program_map_is_sampler_buffer_emulated[program] = false;
+        program_buffer_samplers[program].clear();
         if (g_samplerCacheForSamplerBuffer.find(program) != g_samplerCacheForSamplerBuffer.end()) {
             g_samplerCacheForSamplerBuffer.erase(program);
         }
