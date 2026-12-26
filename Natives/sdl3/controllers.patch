@@ -37,16 +37,27 @@ index 6b6c201..4d23624 100644
      return SDL_FORMFACTOR_CONSOLE;
  #elif defined(SDL_PLATFORM_PSP) || defined(SDL_PLATFORM_VITA) || defined(SDL_PLATFORM_3DS)
 diff --git a/src/main/ios/SDL_sysmain_callbacks.m b/src/main/ios/SDL_sysmain_callbacks.m
-index a573572..04ecb4e 100644
+index a573572..5ec83f0 100644
 --- a/src/main/ios/SDL_sysmain_callbacks.m
 +++ b/src/main/ios/SDL_sysmain_callbacks.m
-@@ -28,6 +28,11 @@
+@@ -28,6 +28,22 @@
  
  #include "../../video/uikit/SDL_uikitevents.h"  // For SDL_UpdateLifecycleObserver()
  
-+// Amethyst: part of the video driver, the launcher takes care of this
++// Amethyst: these are part of the video driver, the launcher takes care of all that
++#include <SDL3/SDL_system.h>
++
 +void SDL_UpdateLifecycleObserver(void)
 +{
++}
++
++void SDL_OnApplicationDidChangeStatusBarOrientation(void)
++{
++}
++
++int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void *reserved)
++{
++    return mainFunction(argc, argv);
 +}
 +
  static void CleanupApp(SDL_AppResult result);
