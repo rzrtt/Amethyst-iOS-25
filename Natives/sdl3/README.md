@@ -23,4 +23,4 @@ versions of Minecraft. `scripts/build_controller_sdl.sh` builds it with `control
 classes in Controlify belong to, `JavaLauncher.m` passes its path to the mod. A later version of Controlify may need another
 commit (`sdl_natives` in its `gradle/libs.versions.toml`).
 
-The launcher turns controllers into a mouse and keyboard itself unless "Leave the controller to mods" is on.
+The launcher turns controllers into a mouse and keyboard itself unless "Use the controller as a mouse" is off.

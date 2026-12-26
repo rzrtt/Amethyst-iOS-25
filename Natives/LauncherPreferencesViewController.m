@@ -342,7 +342,7 @@
                 @"canDismissWithSwipe": @NO,
                 @"class": LauncherPrefContCfgViewController.class
             },
-            @{@"key": @"controller_for_mods",
+            @{@"key": @"controller_as_mouse",
                 @"icon": @"gamecontroller",
                 @"hasDetail": @YES,
                 @"type": self.typeSwitch,

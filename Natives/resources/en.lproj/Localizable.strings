@@ -291,8 +291,8 @@
 "microphone.denied.title" = "No access to the microphone";
 "microphone.denied.message" = "iOS does not allow Amethyst to use the microphone. You can change this in the Settings app. iOS closes Amethyst when you do that, so leave your world first.";
 "preference.title.default_gamepad_ctrl" = "Controller configuration";
-"preference.title.controller_for_mods" = "Leave the controller to mods";
-"preference.detail.controller_for_mods" = "Turn this on if you play with a controller mod such as Controlify. Amethyst no longer turns the controller into a mouse and keyboard then.";
+"preference.title.controller_as_mouse" = "Use the controller as a mouse";
+"preference.detail.controller_as_mouse" = "Turns the controller into a mouse and keyboard. Turn this off if you play with a controller mod such as Controlify.";
 "preference.title.hardware_hide" = "Hide controls when hardware is connected";
 "preference.detail.hardware_hide" = "Enable the behaviour of automatically disabling the on-screen control overlay when a mouse or game controller is connected.";
 "preference.title.recording_hide" = "Hide controls from screen recording";
