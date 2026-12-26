@@ -1,0 +1,28 @@
+name: SDL classes of Controlify in the iPad simulator
+on:
+  push:
+    branches: ['controlify-test']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    name: Probe (xcode-27)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+      - name: Get the app
+        run: |
+          gh run download 51842762824 -R "$GITHUB_REPOSITORY" --name ipa --dir ipa
+          echo 'c2ca73f55751ebc823336ae56866769c865a1659ca2fd70bb1c85ae9f86af890  '"$(ls ipa/*.ipa)" | shasum -a 256 --check
+          unzip -q ipa/*.ipa 'Payload/*/java_runtimes/java-25-openjdk/*' -d app
+          command -v cmake ninja || brew install cmake
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Probe
+        run: python3 tests/controlify/run.py app/Payload/*.app build/work
