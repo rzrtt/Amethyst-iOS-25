@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 94ac8c4..3f9b93b 100644
+index 94ac8c4..27504b9 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -400,7 +400,7 @@ dep_option(SDL_HIDAPI              "Enable the HIDAPI subsystem" ON "NOT VISIONO
@@ -21,6 +21,21 @@ index 94ac8c4..3f9b93b 100644
      set(HAVE_SDL_MAIN_CALLBACKS TRUE)
    endif()
  
+@@ -2919,9 +2922,11 @@ elseif(APPLE)
+   sdl_glob_sources("${SDL3_SOURCE_DIR}/src/filesystem/cocoa/*.m")
+   set(HAVE_SDL_FILESYSTEM TRUE)
+ 
+-  set(SDL_NOTIFICATION_COCOA 1)
+-  sdl_glob_sources("${SDL3_SOURCE_DIR}/src/notification/cocoa/*.m")
+-  set(HAVE_SDL_NOTIFICATION TRUE)
++  if(SDL_NOTIFICATION) # Amethyst: the notifications belong to the launcher
++    set(SDL_NOTIFICATION_COCOA 1)
++    sdl_glob_sources("${SDL3_SOURCE_DIR}/src/notification/cocoa/*.m")
++    set(HAVE_SDL_NOTIFICATION TRUE)
++  endif()
+ 
+   # TODO: SDL_STORAGE_ICLOUD
+   set(SDL_STORAGE_GENERIC 1)
 diff --git a/src/SDL.c b/src/SDL.c
 index 6b6c201..8efc942 100644
 --- a/src/SDL.c
